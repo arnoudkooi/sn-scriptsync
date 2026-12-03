@@ -734,7 +734,7 @@
 	},
 	"dependencies": {
 		"sass": "^1.100.0",
-		"ws": "^8.21.0",
+		"ws": "^8.23.0",
 		"xml-js": "1.6.11"
 	},
 	"resolutions": {
