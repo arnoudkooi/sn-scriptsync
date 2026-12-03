@@ -1,10 +1,10 @@
 # CHANGELOG.md
 
-## 4.10.9 (2026-12-02)
+## 4.10.9 (2026-12-03)
 
 - **Discover agent capabilities in one call:** `get_discovery` combines the live command catalog, parameter schemas, session check, license/CDP status and command-specific permissions with next steps when unavailable. The quickstart and command index point agents here first. <!-- web: skip -->
 
-## `@snutils/snu` 0.6.7 (2026-12-02)
+## `@snutils/snu` 0.6.7 (2026-12-03)
 
 - **Start agents with live discovery:** `snu discover` and `snu_discover` provide the same discovery snapshot through the CLI and MCP, on both VS Code and standalone bridges. Inspect one command with `--command` or request every schema with `--include-schemas`. <!-- web: skip -->
 
