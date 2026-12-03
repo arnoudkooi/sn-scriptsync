@@ -145,6 +145,7 @@ export function printHelp(): void {
   snu permissions [set <gate> on|off] Show or change what the standalone bridge lets an agent do
 
 \x1b[1mCORE COMMANDS:\x1b[0m
+  discover                            Start here: live commands, schemas, session and permissions
   context                             Show active connection, helper tab, and instance roster
   search <term>                       Fast GraphQL code search across script tables (Pro)
   schema <table>                      Inspect table columns, types, references, and choices

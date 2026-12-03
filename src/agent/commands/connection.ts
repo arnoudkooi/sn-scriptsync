@@ -388,7 +388,7 @@ const get_capabilities: CommandHandler = {
 	noInstance: true,
 	requiresBrowser: true,
 	docs: {
-		summary: 'Ask the connected SN Utils helper tab what it can do RIGHT NOW: the Agent API version, license tier, whether the Chrome DevTools Protocol browser debugger (network/console capture, full-page screenshots, native dialog handling) is usable, the protocol `capabilities` the helper supports (two-phase command review, per-instance security gates), and the per-instance gate snapshots. Call this once up front to preflight E_DISABLED instead of discovering it mid-operation.',
+		summary: 'Ask the connected SN Utils helper tab what it can do RIGHT NOW: the Agent API version, license tier, whether the Chrome DevTools Protocol browser debugger (network/console capture, full-page screenshots, native dialog handling) is usable, the protocol `capabilities` the helper supports (two-phase command review, per-instance security gates), and the per-instance gate snapshots. get_discovery includes this probe; use this lower-level command only when you need to refresh helper capabilities.',
 		request: { command: 'get_capabilities', id: 'cap_1' },
 		response: {
 			status: 'success',

@@ -146,6 +146,39 @@ export const TOOLS: ToolDefinition[] = [
     }),
   },
 
+  {
+    name: 'snu_discover',
+    agentCommand: 'get_discovery',
+    description: 'Start here: inspect live commands, parameter schemas, instance/session status, license requirements and permissions. Read-only; never executes the command being inspected. Use command for one command, category to filter, or includeSchemas for every schema.',
+    cliCommand: 'discover',
+    cliUsage: 'snu discover [--command <name>] [--category <name>] [--include-schemas] [--params <json>] [--instance <i>] [--json]',
+    cliOptions: {
+      command: { type: 'string', description: 'Inspect one raw Agent API command and include its schema' },
+      category: { type: 'string', description: 'Filter commands by category' },
+      'include-schemas': { type: 'boolean', description: 'Include parameter schemas for every command' },
+      params: { type: 'string', description: 'JSON params for permission evaluation only; requires --command' },
+    },
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        instance: { type: 'string' }, command: { type: 'string' }, category: { type: 'string' },
+        includeSchemas: { type: 'boolean' }, params: { type: 'object', additionalProperties: true },
+      },
+    },
+    mapInput: input => {
+      let params = input.params;
+      try { if (typeof params === 'string') params = JSON.parse(params); }
+      catch { throw new Error('Discovery --params must be a JSON object.'); }
+      if (params !== undefined && (!params || typeof params !== 'object' || Array.isArray(params) || !input.command)) throw new Error('Discovery params must be an object and require command.');
+      return { command: 'get_discovery', instance: input.instance, params: {
+        ...(input.command ? { command: input.command } : {}),
+        ...(input.category ? { category: input.category } : {}),
+        ...(input.includeSchemas === true || input['include-schemas'] === true ? { includeSchemas: true } : {}),
+        ...(params !== undefined ? { params } : {}),
+      } };
+    },
+  },
+
   // 4. Query Records
   {
     name: 'snu_query_records',

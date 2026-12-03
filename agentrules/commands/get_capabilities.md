@@ -1,4 +1,6 @@
 ### `get_capabilities` ⚡ (preflight Pro / debugger / security gates)
+
+Start with `get_discovery`, which includes this probe and reports command-specific availability. Call `get_capabilities` separately only to refresh the helper snapshot.
 Ask the connected SN Utils helper tab what it can do **right now** — the Agent API version, the license tier, whether the Chrome DevTools Protocol **browser debugger** (network/console capture, full-page screenshots, native dialog handling) is usable, which protocol **`capabilities`** the helper supports (two-phase command review, per-instance security gates), and the per-instance **`instanceGates`** snapshots. Call this once up front so you can preflight `E_DISABLED` instead of discovering it mid-operation, and before reaching for the `snu-browser-debug` skill instead of firing a CDP command and parsing the error.
 
 Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `check_connection` first).

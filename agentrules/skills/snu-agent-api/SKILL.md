@@ -3,7 +3,7 @@ name: snu-agent-api
 description: "SN ScriptSync HTTP/file Agent API: endpoint discovery, auth, the full error-code table, and the complete command catalog (query_records, get_record, update_record, create_records / update_records for many rows, create_artifact, create_application, analyze_artifact_type, rest_request, screenshots, etc.). Read this before calling any Agent API command."
 ---
 
-<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=39 -->
+<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=40 -->
 
 # SN ScriptSync — Agent API
 
@@ -179,6 +179,43 @@ The legacy file-based transport (`{instance_folder}/agent/requests/*.json`) was 
 
 ## Commands
 
+### `get_discovery`
+
+Start each session here. One read-only call returns the installed command catalog,
+instance roster, selected instance and authentication check, license/CDP status,
+permission gates, and each command's availability with the next action when blocked.
+It works without a helper tab and does not change permissions or execute a command
+being inspected.
+
+```json
+{ "command": "get_discovery", "instance": "dev12345" }
+```
+
+The default response is a compact index. Inspect one command for its raw Agent API
+parameter schema, example and notes; optionally provide the intended parameters to
+calculate parameter-dependent permissions:
+
+```json
+{
+  "command": "get_discovery",
+  "instance": "dev12345",
+  "params": {
+    "command": "rest_request",
+    "params": { "endpoint": "/api/now/table/incident", "method": "PATCH" }
+  }
+}
+```
+
+Use `category` to filter or `includeSchemas:true` to request every schema. `paramsSchema`
+describes the inspected command's `params` object. `instance` belongs on the outer request.
+`available` is a snapshot, not an execution guarantee: ACLs, field validation and per-tab
+screenshot permission are checked during execution. `conditional` means permissions
+vary by parameters; `unknown` means a probe could not confirm availability.
+
+CLI: `snu discover --json`, `snu discover --command take_screenshot --json`.
+MCP: `snu_discover`. Older hosts return `E_UNKNOWN_COMMAND`; use `snu context --json`
+and `negotiate` with those hosts.
+
 ### `check_connection` ⚡ (CALL THIS FIRST)
 Verify WebSocket server is running and browser helper tab is connected. **Always call this before any other operations.**
 
@@ -236,6 +273,8 @@ Verify WebSocket server is running and browser helper tab is connected. **Always
 ```
 
 ### `get_capabilities` ⚡ (preflight Pro / debugger / security gates)
+
+Start with `get_discovery`, which includes this probe and reports command-specific availability. Call `get_capabilities` separately only to refresh the helper snapshot.
 Ask the connected SN Utils helper tab what it can do **right now** — the Agent API version, the license tier, whether the Chrome DevTools Protocol **browser debugger** (network/console capture, full-page screenshots, native dialog handling) is usable, which protocol **`capabilities`** the helper supports (two-phase command review, per-instance security gates), and the per-instance **`instanceGates`** snapshots. Call this once up front so you can preflight `E_DISABLED` instead of discovering it mid-operation, and before reaching for the `snu-browser-debug` skill instead of firing a CDP command and parsing the error.
 
 Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `check_connection` first).

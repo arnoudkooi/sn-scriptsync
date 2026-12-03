@@ -161,3 +161,23 @@ test('MCP: update persistence failures preserve the acknowledged-write details a
   assert.ok(text.includes('inspect the saved state'));
   assert.ok(!text.includes('Then run this tool again'));
 });
+
+
+test('MCP discovery is the advertised starting point and forwards command inspection as a read', async t => {
+  const server = await createMcpServer();
+  const client = new Client({ name: 'discovery-test', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b); await client.connect(a);
+  t.after(async () => { await client.close(); await server.close(); });
+  assert.match(client.getInstructions() || '', /Start of session: call snu_discover/);
+  const calls: any[] = [];
+  t.mock.method(ScriptSyncClient.prototype, 'execute', async (request: any) => {
+    calls.push(request);
+    return { status: 'success', result: { schemaVersion: 1, commands: [] } };
+  });
+  const response = await client.callTool({ name: 'snu_discover', arguments: { command: 'rest_request', params: { method: 'DELETE' }, instance: 'testinst' } });
+  assert.ok(!response.isError);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, 'get_discovery');
+  assert.deepEqual(calls[0].params, { command: 'rest_request', params: { method: 'DELETE' } });
+});

@@ -42,6 +42,8 @@ npm install -g @snutils/snu
 snu serve --detach
 
 # In another terminal, run 'snu' anywhere
+snu discover --json
+snu discover --command take_screenshot --json
 snu context
 snu query sys_script_include "active=true"
 snu run "gs.print('Hello from ' + gs.getUserName());"
@@ -99,7 +101,7 @@ Restart or refresh the MCP client after changing its configuration. The server s
 2. Open the ServiceNow instance in a browser where you are already signed in.
 3. Run `/token` from the SN Utils slash command box. This opens the ScriptSync and AI Agent Helper tab.
 4. Keep the helper tab open while the agent is working.
-5. Ask the agent to call `snu_get_context` before doing other work. It reports the connected instance, helper status, license tier, host policy, per-instance setting, and their deny-wins combined result.
+5. Ask the agent to call `snu_discover` before doing other work. It reports live commands, the selected instance and session check, license/CDP status, and command-specific permissions with next steps. Pass `command` for its parameter schema or `category` to filter. On an older host returning `E_UNKNOWN_COMMAND`, use `snu_get_context` and `snu_negotiate`.
 
 You normally do **not** need to run `snu serve` separately. `snu --mcp` first looks for the ScriptSync bridge supplied by VS Code or an existing standalone bridge, and attaches to it; a bridge that answers its health endpoint is never replaced. If nothing answers, on macOS and Linux it starts a standalone bridge as a **separate background process** (the same as `snu serve --detach`) and attaches to that. On Windows it starts the bridge inside the MCP process by default for now; see below.
 
@@ -121,7 +123,7 @@ The `/token` connection must be made after a bridge is running. If the MCP clien
 Example prompts:
 
 ```text
-Use snu_get_context and summarize the connected ServiceNow instance and permission gates.
+Use snu_discover and summarize the connected ServiceNow instance and permission gates.
 
 Inspect the incident table schema, then query five active priority 1 incidents.
 
@@ -136,7 +138,7 @@ When more than one instance is connected, tell the agent which instance to use o
 
 | Category | Tools | Purpose |
 | --- | --- | --- |
-| Connection | `snu_get_context`, `snu_auth_status`, `snu_negotiate` | Inspect connection and permissions, check the session, and report supported commands and versions. |
+| Connection | `snu_discover`, `snu_get_context`, `snu_auth_status`, `snu_negotiate` | Inspect connection and permissions, check the session, and report supported commands and versions. |
 | Schema and search | `snu_get_schema`, `snu_code_search` | Inspect table metadata and search server-side code. Code Search requires SN Utils Pro. |
 | Record reads | `snu_query_records`, `snu_get_record` | Query tables or fetch a record by `sys_id`. `snu_query_records` checks every field path against the table first and fails with `E_INVALID_QUERY` instead of returning unfiltered rows; `validate: false` skips the check. |
 | Record writes | `snu_create_record`, `snu_create_artifact`, `snu_update_record`, `snu_update_record_batch`, `snu_delete_record`, `snu_upload_attachment`, `snu_download_attachment`, `snu_delete_attachment` | Create records, update one or several fields on one record, delete, attach a file, or save an attachment to a workspace file (path, size and checksum only, never the contents) or delete it. |

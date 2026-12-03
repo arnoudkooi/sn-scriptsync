@@ -12,7 +12,7 @@ test.after(() => harness.cleanup());
 
 test('the pasteable snippet tells an agent how to install and start', () => {
 	assert.match(AGENT_CONNECT_SNIPPET, /@snutils\/snu/);
-	assert.match(AGENT_CONNECT_SNIPPET, /snu context --json/, 'names a first command, not just a package');
+	assert.match(AGENT_CONNECT_SNIPPET, /snu discover --json/, 'names discovery as the first command');
 	assert.match(AGENT_CONNECT_SNIPPET, /npx -y @snutils\/snu@latest setup/);
 });
 

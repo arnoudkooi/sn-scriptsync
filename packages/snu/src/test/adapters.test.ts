@@ -4,13 +4,14 @@ import { TOOLS, getToolByName, getToolByCliCommand } from '../registry.js';
 import { formatHumanOutput } from '../cli/format.js';
 import { resolveContextSecurity } from '../client.js';
 
-test('Registry: exactly 32 tools registered', () => {
-  assert.strictEqual(TOOLS.length, 32);
+test('Registry: exactly 33 tools registered', () => {
+  assert.strictEqual(TOOLS.length, 33);
   const toolNames = TOOLS.map((t) => t.name);
   assert.deepStrictEqual(toolNames, [
     'snu_code_search',
     'snu_get_schema',
     'snu_get_context',
+    'snu_discover',
     'snu_query_records',
     'snu_pull_records',
     'snu_pull_scope',

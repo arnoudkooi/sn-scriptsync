@@ -14,10 +14,12 @@ import { negotiateCommands } from './negotiate';
 import { sdkCommands } from './sdk';
 import { bulkCommands } from './bulk';
 import { profileCommands } from './profile';
+import { discoveryCommands } from './discovery';
 import { attachmentCommands } from './attachments';
 
 const allHandlers: CommandHandler[] = [
 	...connectionCommands,
+	...discoveryCommands,
 	...recordsCommands,
 	...queryCommands,
 	...searchCommands,

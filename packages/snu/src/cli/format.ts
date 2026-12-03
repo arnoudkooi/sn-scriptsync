@@ -62,6 +62,21 @@ export function formatTable(headers: string[], rows: string[][]): string {
 export function formatHumanOutput(command: string, result: any, cliCommand?: string): string {
   if (!result) return `${ANSI.gray}(empty result)${ANSI.reset}`;
 
+  if (command === 'get_discovery') {
+    const lines = ['', `ScriptSync discovery (${result.hostKind || 'unknown host'})`,
+      `Instance: ${result.selectedInstance || 'not selected'} | Session: ${result.auth?.state || 'not checked'} | Tier: ${result.helper?.tier || 'unknown'}`,
+      result.next || '', ''];
+    lines.push(formatTable(['Command', 'Category', 'Status'], (result.commands || []).map((item: any) => [item.name, item.category, item.availability?.status || 'unknown'])));
+    if (result.commands?.length === 1) {
+      const item = result.commands[0];
+      lines.push('', item.summary);
+      for (const reason of item.availability?.reasons || []) lines.push(`${reason.code}: ${reason.next}`);
+      for (const note of item.availability?.notes || []) lines.push(note);
+      if (item.paramsSchema) lines.push('Parameters:', JSON.stringify(item.paramsSchema, null, 2));
+    }
+    return lines.join('\n') + '\n';
+  }
+
   if (command === 'sdk_pull') {
     const where = result.instance ? ` from ${result.instance}` : '';
     const lines: string[] = [];

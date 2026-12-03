@@ -23,8 +23,10 @@ import { VERSION } from '../version.js';
 const SERVER_INSTRUCTIONS = [
   'These tools drive a live ServiceNow instance through the user\'s authenticated browser session.',
   '',
-  'Start of session: call snu_get_context once. It reports the connected instance, helper tab state,',
-  'license tier and which permission gates are open. Every ServiceNow-touching tool needs the SN Utils',
+  'Start of session: call snu_discover once. It reports live commands, schemas, the selected instance,',
+  'session, license tier and command-specific permissions. Inspect one command with command and params.',
+  'If the host returns E_UNKNOWN_COMMAND, use snu_get_context and snu_negotiate for this older host.',
+  'Every ServiceNow-touching tool needs the SN Utils',
   'helper tab open in the browser; without it you get E_BROWSER_DISCONNECTED, which is a setup step for',
   'the user, not a tool failure.',
   '',
@@ -40,7 +42,7 @@ const SERVER_INSTRUCTIONS = [
   '- Before building a table or catalog item you have not built on this instance -> snu_analyze_artifact_type (read-only; ask the user about anything it labels choice).',
   '- Attaching a file to a record -> snu_upload_attachment.',
   '- Anything the typed tools do not cover (Aggregate API, scripted REST) -> snu_rest_request.',
-  '- Check snu_negotiate for supported commands before relying on a capability.',
+  '- snu_discover lists supported commands and next steps for unavailable features.',
   '',
   'E_REVIEW_PENDING means the user must approve in the helper tab, or the approved command is still',
   'running. Use snu_get_review_result with the returned reviewId. Never repeat the original write.',
@@ -152,6 +154,7 @@ export async function createMcpServer(): Promise<McpServer> {
   }
 
   const paritySchemas = {
+    snu_discover: { instance: z.string().optional(), command: z.string().optional(), category: z.string().optional(), includeSchemas: z.boolean().optional(), params: z.record(z.string(), z.any()).optional() },
     snu_negotiate: {},
     snu_auth_status: { instance: z.string().optional() },
     snu_pull_records: {

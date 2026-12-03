@@ -1,5 +1,13 @@
 # CHANGELOG.md
 
+## 4.10.9 (2026-12-02)
+
+- **Discover agent capabilities in one call:** `get_discovery` combines the live command catalog, parameter schemas, session check, license/CDP status and command-specific permissions with next steps when unavailable. The quickstart and command index point agents here first. <!-- web: skip -->
+
+## `@snutils/snu` 0.6.7 (2026-12-02)
+
+- **Start agents with live discovery:** `snu discover` and `snu_discover` provide the same discovery snapshot through the CLI and MCP, on both VS Code and standalone bridges. Inspect one command with `--command` or request every schema with `--include-schemas`. <!-- web: skip -->
+
 ## 4.10.8 (2026-11-23)
 
 - **Agents change a Lux app where its source lives:** the `snu-aix-experience` skill first tells an app built from a Lux project from one composed of records, then edits the project and deploys with `sdk_deploy` instead of writing to records the next deploy overwrites. It also covers where a built widget keeps its original source and how classic pages open in the Lux shell. <!-- reported-by: Arnoud Kooi / chat 2026-11-22 --> <!-- web: skip -->

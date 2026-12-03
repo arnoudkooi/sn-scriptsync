@@ -23,6 +23,7 @@
  * Run via `npm run build:agent-docs` (called automatically by `npm run compile`).
  */
 
+import { buildCommandCatalog } from './build-command-catalog';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -182,7 +183,8 @@ const MANIFEST_OUTPUT = path.join(SKILLS_DIR, '_skills.json');
 //               deploy with sdk_deploy, never write their sys_aix_* records) apart
 //               from record-composed ones, and adds the page self-description,
 //               source recovery and the Lux shell.
-const INSTRUCTIONS_VERSION = 39;
+//   v39 -> v40: one-call live discovery and a registry-generated command index.
+const INSTRUCTIONS_VERSION = 40;
 
 // Marker that identifies a file as an extension-managed skill. The extension
 // only ever deletes files that carry this marker, so user-authored files in the
@@ -193,7 +195,7 @@ const SKILL_MARKER = `<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=${INSTR
 // Grouped for the auto-generated command index in the core. The flattened list
 // is also the canonical command order inside the skills that own them.
 const COMMAND_GROUPS: Array<{ label: string; cmds: string[] }> = [
-	{ label: 'Connection & state', cmds: ['check_connection', 'get_capabilities', 'get_review_result', 'get_batch_result', 'list_instances', 'get_instance_info', 'get_sync_status', 'sync_now', 'get_last_error', 'clear_last_error'] },
+	{ label: 'Connection & state', cmds: ['get_discovery', 'check_connection', 'get_capabilities', 'get_review_result', 'get_batch_result', 'list_instances', 'get_instance_info', 'get_sync_status', 'sync_now', 'get_last_error', 'clear_last_error'] },
 	{ label: 'Records — write', cmds: ['update_record', 'update_record_batch', 'update_records', 'create_record', 'create_records', 'create_artifact', 'delete_record'] },
 	{ label: 'Scoped-app ergonomics', cmds: ['create_application', 'create_table', 'add_column', 'delete_application', 'sdk_deploy', 'sdk_pull'] },
 	{ label: 'Records — read', cmds: ['get_record', 'get_table_metadata', 'check_name_exists_remote', 'pull_records', 'pull_scope', 'analyze_artifact_type'] },
@@ -373,16 +375,16 @@ function buildCommandHome(): Map<string, string> {
 }
 
 function renderCommandIndex(): string {
-	const commandHome = buildCommandHome();
-	const groups = COMMAND_GROUPS.map((g) => {
-		const names = g.cmds.map((c) => `\`${c}\``).join(', ');
-		const home = commandHome.get(g.cmds[0]) || 'snu-agent-api';
-		return `- **${g.label}** — ${names}  \n  _docs: \`agentrules/skills/${home}/SKILL.md\`_`;
+	const catalog = buildCommandCatalog();
+	const categories = [...new Set(catalog.map(c => c.category))];
+	const groups = categories.map(category => {
+		const names = catalog.filter(c => c.category === category).map(c => `\`${c.name}\``).join(', ');
+		return `- **${category}**: ${names}`;
 	}).join('\n');
 	return [
 		'## Full command index',
 		'',
-		'Every available command grouped by purpose. Open the listed skill for full docs (request/response/params).',
+		'Generated from the command registry. get_discovery reports which commands the connected host supports, their current availability, and parameter schemas.',
 		'',
 		groups,
 	].join('\n');

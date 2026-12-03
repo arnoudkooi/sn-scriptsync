@@ -153,7 +153,17 @@ From the browser ScriptSync must be enabled once, by opening the popup and in th
 ![Use Extension](img/enablesnu.png)
 
 # Usage
-While using, be sure to keep the helper tab open. This will show logging and acts as a communication channel between ServiceNow and VS Code. This will be automaticly opened when clicking a scriptsync button in your instance.
+**ScriptSync** syncs ServiceNow scripts with VS Code, Cursor, or Windsurf.
+**snu** is the command-line tool and MCP server for AI agents. It uses the same
+connection, and can run its own bridge when your editor is closed.
+
+To connect an instance, sign in to ServiceNow, open the SN Utils slash-command
+box, type `/token` and press Enter. Run this in the browser, not in a terminal.
+This connects the instance without opening a script. Keep the helper tab open.
+
+To start editing a script, click the small ScriptSync save icon beside its field
+label (shown below). This also connects the instance and opens that field as a
+local file. It is separate from the form's Save or Update button.
 ![Helper tab](img/helpertab.png)
 
 ## Forms

@@ -3308,7 +3308,7 @@ async function startBridgeTransports(): Promise<void> {
 				ws.send(JSON.stringify({
 					action: 'logMessage',
 					source: 'ScriptSync',
-					message: `<b>Connect an AI agent</b> (Claude Code, Codex, Windsurf): paste this into its instructions or config.<pre class="snippet" title="Click to copy">${snippetHtml}</pre>`,
+					message: `<b>Connect an AI agent</b>: copy this prompt into your agent.<pre class="snippet" title="Click to copy">${snippetHtml}</pre>`,
 				}), function () { });
 			} else if (helperBuildInfo?.licenseResolved) {
 				ws.send(JSON.stringify({

@@ -21,9 +21,9 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB – attachments push this up
  * be told about port files and token headers first.
  */
 const CONNECT_LINES = [
-	'ServiceNow access: use @snutils/snu (CLI or MCP) through SN Utils ScriptSync.',
-	'Setup: npx -y @snutils/snu@latest setup. Docs: https://www.npmjs.com/package/@snutils/snu?activeTab=readme',
-	'Start with snu context --json. Commands: snu --help.',
+	'Use snu (CLI or MCP) to work with ServiceNow through ScriptSync.',
+	'Start with snu_discover (MCP) or snu discover --json (CLI). Follow the returned commands and permissions.',
+	'If snu is not installed, run npx -y @snutils/snu@latest setup. On older versions, use snu_get_context or snu context --json.',
 ];
 
 /** For the clipboard, the helper tab, and anywhere an agent is configured. */

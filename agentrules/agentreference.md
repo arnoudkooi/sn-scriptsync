@@ -1,5 +1,5 @@
-<!-- SN-SCRIPTSYNC:BEGIN instructionsSchemaVersion=39 -->
-<!-- apiVersion: 39 -->
+<!-- SN-SCRIPTSYNC:BEGIN instructionsSchemaVersion=40 -->
+<!-- apiVersion: 40 -->
 <!-- Managed by the sn-scriptsync VS Code extension and refreshed automatically.
      This is only a small pointer to agentinstructions.md so this file stays tiny.
      Add your own notes OUTSIDE these markers — they are preserved across updates. -->

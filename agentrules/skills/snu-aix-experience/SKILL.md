@@ -3,7 +3,7 @@ name: snu-aix-experience
 description: "Build/edit ServiceNow Lux apps (AI Experience, AIX) on the sys_aix_* tables: experiences, pages, containers, custom Lit widgets + server data scripts, left-nav menus, and record click-through. Starts with telling a source-built app (edit the Lux project and deploy, never its records) from a record-composed one. Covers routing/cache rules, why creation needs a background script (REST = E_ACL), the widget compile-metadata pattern, and the OOTB-widget/app-shell gotchas. Read this before creating or modifying anything on the sys_aix_* tables."
 ---
 
-<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=39 -->
+<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=40 -->
 
 # SN ScriptSync — Lux / AI Experience (AIX)
 

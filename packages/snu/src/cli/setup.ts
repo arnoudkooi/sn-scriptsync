@@ -25,7 +25,7 @@ export const CANONICAL_ARGS = ['--yes', '--prefer-online', '@snutils/snu@latest'
 /** Two-line snippet for terminal agents (CLAUDE.md / AGENTS.md). */
 export const TERMINAL_AGENT_SNIPPET = [
   'ServiceNow access: the `snu` CLI (npx --yes @snutils/snu@latest) drives ServiceNow through SN Utils ScriptSync.',
-  'Run `snu context` first to see the connected instance and permissions, then `snu --help` for commands. Use --json for machine output.',
+  'Run `snu discover --json` first for live commands, schemas, session status and permissions. On older bridges use `snu context --json`. Use --json for machine output.',
 ].join('\n');
 
 export type SetupClientId = 'claude-code' | 'cursor' | 'claude-desktop' | 'windsurf' | 'vscode';

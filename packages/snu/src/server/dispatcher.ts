@@ -16,6 +16,7 @@ import { resolveNowSdkProjectRoot } from '../nowsdk/NowSdkProject.js';
 import { DEPLOY_TIMEOUT_MS, buildDeployMessage } from '../nowsdk/NowSdkBuild.js';
 import { NowSdkFlowError, NowSdkTransport, deployFlow, pullFlow } from '../nowsdk/NowSdkFlows.js';
 import { VERSION } from '../version.js';
+import { discover } from './discovery.js';
 import { STANDALONE_COMMANDS } from './commands.js';
 import { ReviewRegistry } from './reviewRegistry.js';
 import { beginUsage, FinishUsage, publicCapabilities, usageStatus } from './usageMetrics.js';
@@ -1163,6 +1164,22 @@ export class StandaloneDispatcher {
     try {
       if (!STANDALONE_COMMANDS.includes(req.command as any) || req.command === 'yield') {
         throw Object.assign(new Error(`Unknown command: ${req.command}`), { code: 'E_UNKNOWN_COMMAND' });
+      }
+      if (req.command === 'get_discovery') {
+        const result = await discover({
+          commands: STANDALONE_COMMANDS,
+          hostGates: this.config.gates,
+          policyCapabilities: this.ws.getHelperState().capabilities,
+          instanceGate: (origin, gate) => this.ws.getInstanceGate(origin, gate),
+          reviewWrites: false, reviewHighRisk: this.config.reviewHighRisk,
+          resolveInstance: instance => this.resolveInstance(instance).name,
+          read: async (command, instance) => {
+            const response = await this.dispatch({ id: `${req.id}_${command}`, command, instance, params: {} });
+            if (response.status === 'error') throw Object.assign(new Error(response.error), { code: response.code });
+            return response.result;
+          },
+        }, req.instance, req.params);
+        return { id: req.id, command: req.command, status: 'success', timestamp: Date.now(), result };
       }
       if (req.command === 'negotiate') {
         const state = this.ws.getHelperState();
