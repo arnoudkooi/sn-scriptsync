@@ -6,7 +6,7 @@ import { LiveInstanceReference, selectKnownInstance } from './instanceSelection'
 
 const NON_INSTANCE_FOLDERS = new Set([
 	'.vscode', '.cursor', '.git', 'node_modules',
-	'profiles', 'profile', 'screenshots', 'agentrules', 'autocomplete',
+	'profiles', 'profile', 'screenshots', 'captures', 'agentrules', 'autocomplete',
 ]);
 
 function hasSettings(folder: string): boolean {

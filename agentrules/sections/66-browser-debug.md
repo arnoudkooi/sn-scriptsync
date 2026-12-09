@@ -1,10 +1,12 @@
-## 🐞 Browser Debugger (CDP) — network, console, full-page capture & dialogs
+## 🐞 Browser Debugger (CDP) — network, console, full-page capture, dialogs & performance
 
 These commands drive the connected ServiceNow tab through the **Chrome DevTools
 Protocol** (`chrome.debugger`) for things the normal content-script bridge
 can't do. They are an **escalation**, not the default — reach for the g_form /
 REST commands first; use these only when you specifically need network bodies,
-console errors, a beyond-viewport screenshot, or captured dialog text.
+console errors, a beyond-viewport screenshot, captured dialog text, or
+measurements of a slow page (request timing, load milestones per frame, memory
+and DOM size).
 
 ### Requirements & caveats (read before using)
 - **Off by default.** These commands return `E_DISABLED` until the user
@@ -36,6 +38,7 @@ console errors, a beyond-viewport screenshot, or captured dialog text.
 The capture commands hold the debugger session open. Pair them so the banner
 drops and you actually read results:
 - `start_network_capture` → drive the page → `stop_network_capture` (returns the log)
+- `start_lifecycle_capture` → navigate → `stop_lifecycle_capture` (returns load milestones per frame)
 - `start_console_capture` → reproduce → `stop_console_capture` (returns entries)
 - `set_dialog_handler` → act → `clear_dialog_handler` (returns intercepted dialogs)
 - `debugger_detach` is the safety net if a session was left open.
@@ -73,6 +76,83 @@ start_console_capture
 stop_network_capture   (inspect status, response body)
 stop_console_capture   (inspect client-side errors)
 ```
+
+### Performance troubleshooting (slow page, slow form, sluggish tab)
+Use these when the question is "why is this slow?". They return **numbers and
+addresses only**: no response bodies, no submitted data, no cookies or tokens,
+no page text. That makes them the right tools on a production instance, where
+a full network capture is not.
+
+Ask first what is slow: the page taking long to load, or the page being
+sluggish while the user works on it. They need different measurements.
+
+**The page is slow to load**
+```
+start_network_capture     (tabId, metadataOnly: true)
+start_lifecycle_capture   (same tabId)
+→ navigate                (same tabId, newTab: false, discardUnsaved: false; the page being measured)
+stop_lifecycle_capture    (same tabId; load milestones per frame, main-thread work)
+stop_network_capture      (same tabId, saveToFile: true; the summary comes back, the request list goes to captures/)
+get_load_timing           (same tabId; navigation timing, long tasks and ServiceNow load marks per frame)
+```
+
+**The page is sluggish while working**
+```
+get_page_metrics          (tabId; heap, DOM nodes, listeners, elements per frame)
+get_page_metrics          (tabId, sampleMs: 3000; work during three idle seconds = background work)
+→ let the user work, or repeat the slow action
+get_page_metrics          (again; compare heap, DOM nodes and listeners to see growth)
+```
+
+How to read the results:
+- **Server or browser?** A long `waitMs` on the document request (network
+  capture `timing.waitMs`, or `navigation.waitMs` in `get_load_timing`) is time
+  the server spent. Long tasks, a high `work.scriptMs` or a late
+  `DOMContentLoaded` after a short `waitMs` is time the browser spent.
+- **Shell or content frame?** Results are per frame. `name: "gsft_main"` is the
+  classic page inside the Next Experience shell; `startedAfterMainMs` is how
+  long after the shell it started loading.
+- **Instance, extension or third party?** Every request carries `source`
+  (where it went) and `initiator` (who started it). `summary.bySource` and
+  `summary.byInitiator` total them. Requests with `source: "extension"` are
+  files of a browser extension; do not count them as instance load.
+- **Which extension?** `summary.byExtension` has one entry per extension:
+  `ownFiles` (its files the page loaded) and `started` (requests with one of its
+  scripts in the call stack, also when a page library issued them).
+  `isSnUtils: true` marks SN Utils itself. `started` to the instance is the
+  load an extension adds; an extension that wraps the page's own request
+  functions shows up in every request, so read a very high count that way.
+- **Classic page phases.** `servicenow.phases` in `get_load_timing` is the
+  platform's own breakdown of a classic page (parse, css, script, database
+  context), as the page recorded it.
+- **Requests and milestones share a clock.** `startTimeMs` / `endTimeMs` of a
+  request and `timeMs` of a lifecycle event can be compared directly, and both
+  carry the same `frameId`.
+
+Rules:
+- **Measure the same thing twice before you conclude.** A first load and a
+  cached load differ a lot. Repeat the navigation and report both, and say
+  which numbers moved.
+- **Report numbers with their source**, for example "document `waitMs` 2.4 s,
+  content frame `load` at 3.1 s, 0.4 s of long tasks". State what you did not
+  measure. One run is an observation, not a cause.
+- **Stay in metadata mode on production.** Use `metadataOnly: true`; switch to
+  a full capture only when the user asks for the content of a specific response,
+  and then with a narrow `urlFilter`.
+- **Summary first, file for the details.** With `saveToFile: true` a stop
+  command answers with the summary and writes the full list to `captures/` in
+  the workspace. Search that file for the requests you need; do not read it
+  whole into the conversation. A file from a capture that was not
+  `metadataOnly` can hold response bodies and session headers: do not copy it
+  elsewhere or commit it.
+- **Stop what you start**, also when a step fails. `get_page_metrics` and
+  `get_load_timing` attach and detach by themselves.
+- These commands need a current SN Utils Debug edition. An older helper answers
+  `E_UNSUPPORTED_HELPER`: ask the user to update it and reopen the helper tab.
+  Do not fall back to a full capture or a background script to get the same data.
+- The debugger cannot give a CPU profile or a heap snapshot; Chrome does not
+  offer those to extensions. For function-level profiling the user needs
+  Chrome DevTools itself.
 
 ### Verify a change end to end (Pro / Trial)
 Run this after any write that changes behaviour in the browser: a client script, UI policy,

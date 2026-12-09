@@ -1,7 +1,7 @@
 {
-  "version": 40,
-  "generatedAt": "2026-12-02T14:03:15.258Z",
-  "marker": "<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=40 -->",
+  "version": 41,
+  "generatedAt": "2026-12-09T20:39:55.248Z",
+  "marker": "<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=41 -->",
   "files": [
     "snu-agent-api/SKILL.md",
     "snu-aix-experience/SKILL.md",

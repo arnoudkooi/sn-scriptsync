@@ -13,6 +13,7 @@ const COMMANDS = new Set([
         'list_applications', 'get_application', 'start_network_capture', 'stop_network_capture',
         'start_console_capture', 'stop_console_capture', 'get_network_log', 'get_console_log',
         'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach',
+        'get_page_metrics', 'get_load_timing', 'start_lifecycle_capture', 'stop_lifecycle_capture',
         'capture_full_page', 'open_in_browser', 'get_served_url', 'navigate_and_screenshot',
         'list_tables', 'list_artifacts', 'check_name_exists', 'get_file_structure',
         'validate_path', 'add_column', 'create_table', 'get_parent_options', 'check_name_exists_remote',

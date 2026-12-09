@@ -4,6 +4,7 @@ import { CommandHandler, AgentContext } from '../types';
 import { AgentError, inferCodeFromMessage } from '../errors';
 import { getSetting } from './_shared';
 import { assertPathUnderRoot, safeJoinUnderRoot } from '../../workspaceRoot';
+import { CaptureFile, prepareCaptureFile, writeCaptureFile } from '../captureOutput';
 
 // Browser debugger (Chrome DevTools Protocol) commands — Pro.
 //
@@ -22,12 +23,74 @@ import { assertPathUnderRoot, safeJoinUnderRoot } from '../../workspaceRoot';
 // "started debugging this browser" banner — streaming captures keep it up until
 // stopped; one-shot ops (screenshots) detach immediately. Always pair a start_*
 // with a stop_* (and a set_dialog_handler with a clear_dialog_handler).
+//
+// Performance troubleshooting (get_page_metrics, get_load_timing,
+// start/stop_lifecycle_capture, and the metadataOnly / headers options of
+// start_network_capture) returns numbers and addresses only: no response
+// bodies, no cookies, no page text. These need a helper that advertises the
+// `debuggerPerformance` capability. An older helper ignores params it does not
+// know, so a request that relies on them is refused here; it must never run
+// quietly as a full capture.
+//
+// The two stop commands can write their full result to captures/ in the
+// workspace (saveToFile / fileName) and answer with the summary only, so a
+// long request list or event timeline stays out of the conversation.
 
 // The CDP adapter ships only in this build; the regular SN Utils build reports
 // E_CDP_UNAVAILABLE. Surfaced from the VS Code side (here) so the browser
 // extension doesn't need a release just to carry the link.
 const DEBUG_EDITION_URL = 'https://chromewebstore.google.com/detail/sn-utils-debug/imjkemgdgfakdbobaoagilnoanibajeb';
 const CDP_UNAVAILABLE_MESSAGE = `Browser debugger isn't available: the connected SN Utils build has no debugger adapter. Install the SN Utils Debug edition build (${DEBUG_EDITION_URL}); using it also requires an active SN Utils Pro subscription.`;
+
+const PERFORMANCE_UNSUPPORTED_MESSAGE = 'The connected SN Utils helper tab has no debugger performance commands. Update SN Utils (Debug edition) and reopen the ScriptSync helper tab.';
+const HEADER_MODES = ['all', 'safe', 'none'];
+
+function requirePerformanceHelper(ctx: AgentContext): void {
+	if (ctx.getHelperBuildInfo?.()?.capabilities?.debuggerPerformance !== 1) {
+		throw new AgentError('E_UNSUPPORTED_HELPER', PERFORMANCE_UNSUPPORTED_MESSAGE);
+	}
+}
+
+/** An optional whole number within bounds, or E_INVALID_PARAMS. */
+function optionalCount(params: any, key: string, min: number, max: number): number | undefined {
+	const value = params?.[key];
+	if (value === undefined || value === null) return undefined;
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+		throw new AgentError('E_INVALID_PARAMS', `${key} must be a number from ${min} to ${max}.`);
+	}
+	return Math.floor(value);
+}
+
+/**
+ * The file a stop command writes to, or null when none was asked for. Called
+ * before the capture is stopped: once stopped it is gone, so a name that
+ * cannot be used is refused while the capture still exists.
+ */
+function captureFileFor(ctx: AgentContext, params: any, prefix: string): CaptureFile | null {
+	try {
+		return prepareCaptureFile(ctx.workspaceRoot, params, prefix);
+	} catch (error: any) {
+		throw new AgentError(error?.code || 'E_INTERNAL', error?.message || 'The capture file could not be prepared.', error?.details);
+	}
+}
+
+/**
+ * Write a stopped capture to its file. `full` is the complete result; `listKey`
+ * names the long list that is left out of the reply once it is on disk. If the
+ * write fails the complete result is returned instead: a capture is never lost
+ * to a file that could not be written.
+ */
+function saveCapture(ctx: AgentContext, file: CaptureFile, command: string, full: Record<string, any>, listKey: string): Record<string, any> {
+	try {
+		const { bytes } = writeCaptureFile(file, { command, savedAt: new Date().toISOString(), result: full });
+		ctx.log(`Capture saved to ${file.filePath}`);
+		const { [listKey]: _onDisk, ...rest } = full;
+		return { saved: true, filePath: file.filePath, fileName: file.fileName, bytes, ...rest };
+	} catch (error: any) {
+		ctx.log(`Capture could not be saved to ${file.filePath}: ${error?.message || error}`);
+		return { saved: false, saveError: String(error?.message || error), ...full };
+	}
+}
 
 /**
  * One round-trip of a CDP command through the browser helper. Mirrors
@@ -54,6 +117,9 @@ async function cdpRoundTrip(ctx: AgentContext, action: string, extra: Record<str
 			} catch { /* best-effort UI hint */ }
 			throw new AgentError('E_CDP_UNAVAILABLE', CDP_UNAVAILABLE_MESSAGE);
 		}
+		// A helper from before the performance commands answers an operation
+		// it does not know with E_UNKNOWN_OP.
+		if (code === 'E_UNKNOWN_OP') throw new AgentError('E_UNSUPPORTED_HELPER', PERFORMANCE_UNSUPPORTED_MESSAGE);
 		throw new AgentError(code, response?.error || `${action} failed`);
 	}
 	return response || {};
@@ -63,20 +129,57 @@ const start_network_capture: CommandHandler = {
 	name: 'start_network_capture',
 	requiresBrowser: true,
 	docs: {
-		summary: 'Start recording network requests (with response bodies) on the connected ServiceNow tab via the Chrome debugger (Pro). Pair with stop_network_capture.',
+		summary: 'Start recording network requests on the connected ServiceNow tab via the Chrome debugger (Pro): timing per request, and response bodies unless metadataOnly is set. Use metadataOnly for performance work: timing, sizes and addresses without bodies, submitted data, cookies or tokens. Pair with stop_network_capture.',
 		request: { command: 'start_network_capture', id: 'snc_1', params: { urlFilter: '/api/now', includeBodies: true } },
 	},
 	async handle(ctx, params) {
+		const metadataOnly = params?.metadataOnly === true;
+		const headers = params?.headers;
+		if (params?.metadataOnly !== undefined && typeof params.metadataOnly !== 'boolean') {
+			throw new AgentError('E_INVALID_PARAMS', 'metadataOnly must be true or false.');
+		}
+		if (headers !== undefined && !HEADER_MODES.includes(headers)) {
+			throw new AgentError('E_INVALID_PARAMS', 'headers must be "all", "safe" or "none".');
+		}
+		if (metadataOnly && params?.includeBodies === true) {
+			throw new AgentError('E_INVALID_PARAMS', 'metadataOnly never captures bodies. Leave out includeBodies, or leave out metadataOnly.');
+		}
+		if (metadataOnly && headers === 'all') {
+			throw new AgentError('E_INVALID_PARAMS', 'metadataOnly keeps only safe headers. Use headers "safe" or "none", or leave out metadataOnly.');
+		}
+		const restricted = metadataOnly || (headers !== undefined && headers !== 'all');
+		if (restricted) requirePerformanceHelper(ctx);
+		const target = { url: params?.url, tabId: params?.tabId };
 		const r = await cdpRoundTrip(ctx, 'agentCdpStartNetworkCapture', {
 			urlFilter: params?.urlFilter,
-			includeBodies: params?.includeBodies !== false,
+			includeBodies: metadataOnly ? false : params?.includeBodies !== false,
 			includeTypes: Array.isArray(params?.includeTypes) ? params.includeTypes : undefined,
 			maxEntries: params?.maxEntries,
 			maxBodyBytes: params?.maxBodyBytes,
-			url: params?.url,
-			tabId: params?.tabId,
+			...(headers !== undefined ? { headers } : {}),
+			...(metadataOnly ? { metadataOnly: true } : {}),
+			...target,
 		});
-		return { capturing: true, urlFilter: r.urlFilter ?? params?.urlFilter ?? null, includeBodies: r.includeBodies, tabId: r.tabId };
+		// The helper states what it applied. If that is wider than what was
+		// asked for, end the capture instead of returning data the caller
+		// asked not to collect.
+		const appliedHeaders = typeof r.headers === 'string' ? r.headers : 'all';
+		const expectedHeaders = headers ?? (metadataOnly ? 'safe' : undefined);
+		if (restricted && ((metadataOnly && r.metadataOnly !== true) || (expectedHeaders !== undefined && appliedHeaders !== expectedHeaders))) {
+			try {
+				await cdpRoundTrip(ctx, 'agentCdpStopNetworkCapture', { ...target, tabId: r.tabId ?? target.tabId });
+			} catch { /* the capture is refused either way */ }
+			throw new AgentError('E_UNSUPPORTED_HELPER', PERFORMANCE_UNSUPPORTED_MESSAGE);
+		}
+		return {
+			capturing: true,
+			urlFilter: r.urlFilter ?? params?.urlFilter ?? null,
+			includeBodies: r.includeBodies,
+			headers: appliedHeaders,
+			metadataOnly: r.metadataOnly === true,
+			...(typeof r.maxEntries === 'number' ? { maxEntries: r.maxEntries } : {}),
+			tabId: r.tabId,
+		};
 	},
 };
 
@@ -84,15 +187,36 @@ const stop_network_capture: CommandHandler = {
 	name: 'stop_network_capture',
 	requiresBrowser: true,
 	docs: {
-		summary: 'Stop the network capture started by start_network_capture and return the recorded requests (method, url, status, headers, and response bodies). Detaches the debugger if nothing else is active.',
+		summary: 'Stop the network capture started by start_network_capture and return the recorded requests (method, url, status, headers, timing phases, frame and source, plus bodies unless the capture was metadataOnly) with a summary per source, initiator, extension, type and frame. Pass saveToFile to write the request list to captures/ in the workspace and get the summary and the file path back, or summaryOnly to get the summary alone. Detaches the debugger if nothing else is active.',
 		request: { command: 'stop_network_capture', id: 'snc_2', params: {} },
 	},
 	async handle(ctx, params) {
+		if (params?.summaryOnly !== undefined && typeof params.summaryOnly !== 'boolean') {
+			throw new AgentError('E_INVALID_PARAMS', 'summaryOnly must be true or false.');
+		}
+		const file = captureFileFor(ctx, params, 'network');
 		const r = await cdpRoundTrip(ctx, 'agentCdpStopNetworkCapture', {
 			url: params?.url,
 			tabId: params?.tabId,
 		});
-		return { requests: r.requests || [], count: r.count ?? (r.requests ? r.requests.length : 0), tabId: r.tabId };
+		const requests = Array.isArray(r.requests) ? r.requests : [];
+		const hasSummary = !!r.summary && typeof r.summary === 'object';
+		const full = {
+			requests,
+			count: r.count ?? requests.length,
+			dropped: typeof r.dropped === 'number' ? r.dropped : 0,
+			...(hasSummary ? { summary: r.summary } : {}),
+			...(Array.isArray(r.frames) ? { frames: r.frames } : {}),
+			tabId: r.tabId,
+		};
+		if (file) return saveCapture(ctx, file, 'stop_network_capture', full, 'requests');
+		// The capture is gone once it is stopped, so the list is only left out
+		// when there is a summary to return in its place.
+		if (params?.summaryOnly === true && hasSummary) {
+			const { requests: _left, ...rest } = full;
+			return rest;
+		}
+		return full;
 	},
 };
 
@@ -215,6 +339,96 @@ const debugger_detach: CommandHandler = {
 	},
 };
 
+const get_page_metrics: CommandHandler = {
+	name: 'get_page_metrics',
+	requiresBrowser: true,
+	docs: {
+		summary: 'Read memory and DOM size of the connected ServiceNow tab via the Chrome debugger (Pro): JS heap, DOM nodes, documents, frames, event listeners, and element counts per frame. With sampleMs it also reports main-thread work (task, script, layout, style) during that window. Numbers only; attaches and detaches in one call.',
+		request: { command: 'get_page_metrics', id: 'gpm_1', params: { sampleMs: 2000 } },
+	},
+	async handle(ctx, params) {
+		const sampleMs = optionalCount(params, 'sampleMs', 0, 10000);
+		requirePerformanceHelper(ctx);
+		const r = await cdpRoundTrip(ctx, 'agentCdpGetPageMetrics', {
+			...(sampleMs !== undefined ? { sampleMs } : {}),
+			url: params?.url,
+			tabId: params?.tabId,
+		});
+		return {
+			metrics: r.metrics || {},
+			heapScope: r.heapScope ?? null,
+			...(r.work ? { work: r.work } : {}),
+			frames: Array.isArray(r.frames) ? r.frames : [],
+			tabId: r.tabId,
+		};
+	},
+};
+
+const get_load_timing: CommandHandler = {
+	name: 'get_load_timing',
+	requiresBrowser: true,
+	docs: {
+		summary: 'Read what each frame of the connected ServiceNow tab recorded about its own load, via the Chrome debugger (Pro): navigation timing, paint, long tasks and the ServiceNow load marks (parse, css, script, database context), with the content frame start relative to the shell. Works after the page has loaded; numbers only; attaches and detaches in one call.',
+		request: { command: 'get_load_timing', id: 'glt_1', params: {} },
+	},
+	async handle(ctx, params) {
+		requirePerformanceHelper(ctx);
+		const r = await cdpRoundTrip(ctx, 'agentCdpGetLoadTiming', {
+			url: params?.url,
+			tabId: params?.tabId,
+		});
+		const frames = Array.isArray(r.frames) ? r.frames : [];
+		return { frames, count: r.count ?? frames.length, tabId: r.tabId };
+	},
+};
+
+const start_lifecycle_capture: CommandHandler = {
+	name: 'start_lifecycle_capture',
+	requiresBrowser: true,
+	docs: {
+		summary: 'Start recording frame and page lifecycle on the connected ServiceNow tab via the Chrome debugger (Pro): navigation, DOMContentLoaded, load, network idle and first paint per frame, plus main-thread work during the capture. Pair with stop_lifecycle_capture.',
+		request: { command: 'start_lifecycle_capture', id: 'slc_1', params: {} },
+	},
+	async handle(ctx, params) {
+		const maxEvents = optionalCount(params, 'maxEvents', 1, 10000);
+		requirePerformanceHelper(ctx);
+		const r = await cdpRoundTrip(ctx, 'agentCdpStartLifecycleCapture', {
+			...(maxEvents !== undefined ? { maxEvents } : {}),
+			url: params?.url,
+			tabId: params?.tabId,
+		});
+		return { capturing: true, startTimeMs: r.startTimeMs ?? null, maxEvents: r.maxEvents ?? null, tabId: r.tabId };
+	},
+};
+
+const stop_lifecycle_capture: CommandHandler = {
+	name: 'stop_lifecycle_capture',
+	requiresBrowser: true,
+	docs: {
+		summary: 'Stop the lifecycle capture started by start_lifecycle_capture and return the load milestones per frame, the event timeline and the main-thread work during the capture. Times are on the same clock as network capture entries. Pass saveToFile to write the event timeline to captures/ in the workspace and keep the milestones in the reply. Detaches the debugger if nothing else is active.',
+		request: { command: 'stop_lifecycle_capture', id: 'slc_2', params: {} },
+	},
+	async handle(ctx, params) {
+		const file = captureFileFor(ctx, params, 'lifecycle');
+		const r = await cdpRoundTrip(ctx, 'agentCdpStopLifecycleCapture', {
+			url: params?.url,
+			tabId: params?.tabId,
+		});
+		const events = Array.isArray(r.events) ? r.events : [];
+		const full = {
+			capture: r.capture || {},
+			frames: Array.isArray(r.frames) ? r.frames : [],
+			events,
+			count: r.count ?? events.length,
+			dropped: typeof r.dropped === 'number' ? r.dropped : 0,
+			...(r.work ? { work: r.work } : {}),
+			...(r.metrics ? { metrics: r.metrics } : {}),
+			tabId: r.tabId,
+		};
+		return file ? saveCapture(ctx, file, 'stop_lifecycle_capture', full, 'events') : full;
+	},
+};
+
 export const cdpCommands: CommandHandler[] = [
 	start_network_capture,
 	stop_network_capture,
@@ -224,4 +438,8 @@ export const cdpCommands: CommandHandler[] = [
 	set_dialog_handler,
 	clear_dialog_handler,
 	debugger_detach,
+	get_page_metrics,
+	get_load_timing,
+	start_lifecycle_capture,
+	stop_lifecycle_capture,
 ];

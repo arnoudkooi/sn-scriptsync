@@ -220,7 +220,15 @@ export function getCommandPolicy(req: AgentRequest): CommandPolicy {
     case 'start_console_capture':
     case 'capture_full_page':
     case 'set_dialog_handler':
+    case 'start_lifecycle_capture':
       return { risk: 'execute', gates: ['browserDebugger'], review: 'never' };
+
+    // One-shot performance reads: they attach the debugger for a moment and
+    // return numbers only, so they carry the same gate at read risk.
+    // stop_lifecycle_capture stays ungated like the other stop commands.
+    case 'get_page_metrics':
+    case 'get_load_timing':
+      return { risk: 'read', gates: ['browserDebugger'], review: 'never' };
 
     default:
       return { risk: 'read', gates: [], review: 'never' };

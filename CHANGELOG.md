@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Unreleased
+
+- **Find out why a ServiceNow page is slow, without capturing its data:** agents get `get_page_metrics` (memory, DOM size, main-thread work), `get_load_timing` (navigation timing, long tasks and ServiceNow load marks per frame) and `start_lifecycle_capture` / `stop_lifecycle_capture` (load milestones per frame). Network capture adds timing per request, the frame, source and starting extension of each request and a summary, plus `metadataOnly` and `headers: "safe"` to leave out bodies, cookies and tokens. With `saveToFile` the full request list goes to `captures/` in the workspace instead of the conversation. Requires the updated SN Utils Debug edition. <!-- reported-by: SNU0000010254 --> <!-- web: skip -->
+
 ## 4.10.9 (2026-12-03)
 
 - **Discover agent capabilities in one call:** `get_discovery` combines the live command catalog, parameter schemas, session check, license/CDP status and command-specific permissions with next steps when unavailable. The quickstart and command index point agents here first. <!-- web: skip -->

@@ -4,7 +4,7 @@ import { getCommandPolicy, resolveGateMode, GateMode } from './policy.js';
 const GATES = ['backgroundScripts', 'deleteRecords', 'createArtifacts', 'updateRecords', 'browserDebugger', 'restRequest'] as const;
 const STAGED = new Set(['update_record', 'update_record_batch', 'create_record', 'create_artifact', 'create_records', 'update_records', 'sync_now']);
 const PARAMETER_DEPENDENT = new Set(['rest_request', 'run_ui_action', 'take_screenshot', 'delete_record', 'delete_attachment', 'create_records', 'update_records']);
-const PROTOCOLS: Record<string, string> = { create_records: 'recordBatch', update_records: 'recordBatch', get_batch_result: 'recordBatch', download_attachment: 'attachmentDownload', sdk_deploy: 'sdkDeploy', sdk_pull: 'sdkDeploy' };
+const PROTOCOLS: Record<string, string> = { create_records: 'recordBatch', update_records: 'recordBatch', get_batch_result: 'recordBatch', download_attachment: 'attachmentDownload', sdk_deploy: 'sdkDeploy', sdk_pull: 'sdkDeploy', get_page_metrics: 'debuggerPerformance', get_load_timing: 'debuggerPerformance', start_lifecycle_capture: 'debuggerPerformance', stop_lifecycle_capture: 'debuggerPerformance' };
 const LOCAL = new Set(['get_discovery', 'check_connection', 'negotiate', 'get_capabilities', 'list_instances', 'get_instance_info', 'get_sync_status', 'get_last_error', 'clear_last_error', 'get_review_result', 'yield', 'restart', 'list_tables', 'list_artifacts', 'check_name_exists', 'get_file_structure', 'validate_path']);
 const issue = (code: string, next: string) => ({ code, next });
 
@@ -68,7 +68,7 @@ export async function discover(host: DiscoveryHost, instance?: string, options: 
   let origin: string | null = null;
   try { if (selectedRow?.url) origin = new URL(selectedRow.url).origin.toLowerCase(); } catch { /* unknown */ }
   const features: Record<string, any> = {};
-  for (const key of ['protocolVersion', 'commandReview', 'instanceSecurityGates', 'recordBatch', 'attachmentDownload', 'sdkDeploy', 'sdkPull']) {
+  for (const key of ['protocolVersion', 'commandReview', 'instanceSecurityGates', 'recordBatch', 'attachmentDownload', 'sdkDeploy', 'sdkPull', 'debuggerPerformance']) {
     const value = capabilities?.capabilities?.[key];
     if (typeof value === 'number') features[key] = value;
   }

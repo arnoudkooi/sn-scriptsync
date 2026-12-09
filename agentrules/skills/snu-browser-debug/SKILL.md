@@ -1,21 +1,23 @@
 ---
 name: snu-browser-debug
-description: "Drive the connected ServiceNow tab through the Chrome DevTools Protocol (Pro): capture network requests + response bodies, capture console output and uncaught exceptions, take full-page/element screenshots beyond the viewport, and auto-handle (and record) native confirm/alert/prompt/beforeunload dialogs. Read this when you need network bodies, console errors, a whole-page screenshot, or dialog text — capabilities the normal content-script bridge cannot provide. Also holds the \"Verify a change end to end\" loop to run after any write that changes browser behaviour (Pro / Trial). Note the unavoidable Chrome debugger banner and the Pro requirement."
+description: "Drive the connected ServiceNow tab through the Chrome DevTools Protocol (Pro): capture network requests + response bodies, capture console output and uncaught exceptions, take full-page/element screenshots beyond the viewport, and auto-handle (and record) native confirm/alert/prompt/beforeunload dialogs. Read this when you need network bodies, console errors, a whole-page screenshot, or dialog text — capabilities the normal content-script bridge cannot provide. Also read this to find out why a page is slow: request timing per phase, load milestones per frame, long tasks, ServiceNow load marks, memory and DOM size, without capturing response bodies or session data. Also holds the \"Verify a change end to end\" loop to run after any write that changes browser behaviour (Pro / Trial). Note the unavoidable Chrome debugger banner and the Pro requirement."
 ---
 
-<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=40 -->
+<!-- SN-SCRIPTSYNC:SKILL instructionsSchemaVersion=41 -->
 
 # SN ScriptSync — Browser Debugger (CDP)
 
-Escalation layer that uses the Chrome debugger for what content scripts cannot do: network/console capture, full-page screenshots, and native dialog handling.
+Escalation layer that uses the Chrome debugger for what content scripts cannot do: network/console capture, full-page screenshots, native dialog handling, and performance measurements.
 
-## 🐞 Browser Debugger (CDP) — network, console, full-page capture & dialogs
+## 🐞 Browser Debugger (CDP) — network, console, full-page capture, dialogs & performance
 
 These commands drive the connected ServiceNow tab through the **Chrome DevTools
 Protocol** (`chrome.debugger`) for things the normal content-script bridge
 can't do. They are an **escalation**, not the default — reach for the g_form /
 REST commands first; use these only when you specifically need network bodies,
-console errors, a beyond-viewport screenshot, or captured dialog text.
+console errors, a beyond-viewport screenshot, captured dialog text, or
+measurements of a slow page (request timing, load milestones per frame, memory
+and DOM size).
 
 ### Requirements & caveats (read before using)
 - **Off by default.** These commands return `E_DISABLED` until the user
@@ -47,6 +49,7 @@ console errors, a beyond-viewport screenshot, or captured dialog text.
 The capture commands hold the debugger session open. Pair them so the banner
 drops and you actually read results:
 - `start_network_capture` → drive the page → `stop_network_capture` (returns the log)
+- `start_lifecycle_capture` → navigate → `stop_lifecycle_capture` (returns load milestones per frame)
 - `start_console_capture` → reproduce → `stop_console_capture` (returns entries)
 - `set_dialog_handler` → act → `clear_dialog_handler` (returns intercepted dialogs)
 - `debugger_detach` is the safety net if a session was left open.
@@ -84,6 +87,83 @@ start_console_capture
 stop_network_capture   (inspect status, response body)
 stop_console_capture   (inspect client-side errors)
 ```
+
+### Performance troubleshooting (slow page, slow form, sluggish tab)
+Use these when the question is "why is this slow?". They return **numbers and
+addresses only**: no response bodies, no submitted data, no cookies or tokens,
+no page text. That makes them the right tools on a production instance, where
+a full network capture is not.
+
+Ask first what is slow: the page taking long to load, or the page being
+sluggish while the user works on it. They need different measurements.
+
+**The page is slow to load**
+```
+start_network_capture     (tabId, metadataOnly: true)
+start_lifecycle_capture   (same tabId)
+→ navigate                (same tabId, newTab: false, discardUnsaved: false; the page being measured)
+stop_lifecycle_capture    (same tabId; load milestones per frame, main-thread work)
+stop_network_capture      (same tabId, saveToFile: true; the summary comes back, the request list goes to captures/)
+get_load_timing           (same tabId; navigation timing, long tasks and ServiceNow load marks per frame)
+```
+
+**The page is sluggish while working**
+```
+get_page_metrics          (tabId; heap, DOM nodes, listeners, elements per frame)
+get_page_metrics          (tabId, sampleMs: 3000; work during three idle seconds = background work)
+→ let the user work, or repeat the slow action
+get_page_metrics          (again; compare heap, DOM nodes and listeners to see growth)
+```
+
+How to read the results:
+- **Server or browser?** A long `waitMs` on the document request (network
+  capture `timing.waitMs`, or `navigation.waitMs` in `get_load_timing`) is time
+  the server spent. Long tasks, a high `work.scriptMs` or a late
+  `DOMContentLoaded` after a short `waitMs` is time the browser spent.
+- **Shell or content frame?** Results are per frame. `name: "gsft_main"` is the
+  classic page inside the Next Experience shell; `startedAfterMainMs` is how
+  long after the shell it started loading.
+- **Instance, extension or third party?** Every request carries `source`
+  (where it went) and `initiator` (who started it). `summary.bySource` and
+  `summary.byInitiator` total them. Requests with `source: "extension"` are
+  files of a browser extension; do not count them as instance load.
+- **Which extension?** `summary.byExtension` has one entry per extension:
+  `ownFiles` (its files the page loaded) and `started` (requests with one of its
+  scripts in the call stack, also when a page library issued them).
+  `isSnUtils: true` marks SN Utils itself. `started` to the instance is the
+  load an extension adds; an extension that wraps the page's own request
+  functions shows up in every request, so read a very high count that way.
+- **Classic page phases.** `servicenow.phases` in `get_load_timing` is the
+  platform's own breakdown of a classic page (parse, css, script, database
+  context), as the page recorded it.
+- **Requests and milestones share a clock.** `startTimeMs` / `endTimeMs` of a
+  request and `timeMs` of a lifecycle event can be compared directly, and both
+  carry the same `frameId`.
+
+Rules:
+- **Measure the same thing twice before you conclude.** A first load and a
+  cached load differ a lot. Repeat the navigation and report both, and say
+  which numbers moved.
+- **Report numbers with their source**, for example "document `waitMs` 2.4 s,
+  content frame `load` at 3.1 s, 0.4 s of long tasks". State what you did not
+  measure. One run is an observation, not a cause.
+- **Stay in metadata mode on production.** Use `metadataOnly: true`; switch to
+  a full capture only when the user asks for the content of a specific response,
+  and then with a narrow `urlFilter`.
+- **Summary first, file for the details.** With `saveToFile: true` a stop
+  command answers with the summary and writes the full list to `captures/` in
+  the workspace. Search that file for the requests you need; do not read it
+  whole into the conversation. A file from a capture that was not
+  `metadataOnly` can hold response bodies and session headers: do not copy it
+  elsewhere or commit it.
+- **Stop what you start**, also when a step fails. `get_page_metrics` and
+  `get_load_timing` attach and detach by themselves.
+- These commands need a current SN Utils Debug edition. An older helper answers
+  `E_UNSUPPORTED_HELPER`: ask the user to update it and reopen the helper tab.
+  Do not fall back to a full capture or a background script to get the same data.
+- The debugger cannot give a CPU profile or a heap snapshot; Chrome does not
+  offer those to extensions. For function-level profiling the user needs
+  Chrome DevTools itself.
 
 ### Verify a change end to end (Pro / Trial)
 Run this after any write that changes behaviour in the browser: a client script, UI policy,
@@ -134,7 +214,9 @@ Rules for the loop:
 ## Commands
 
 ### `start_network_capture` ⚡ (Remote - Async · Pro)
-Start recording network traffic on the connected ServiceNow tab through the Chrome debugger (CDP). Captures request method/URL/headers and, by default, **response bodies** — things content scripts can't see. Pair every call with `stop_network_capture`, which returns the log and detaches the debugger.
+Start recording network traffic on the connected ServiceNow tab through the Chrome debugger (CDP). Captures request method/URL/headers, **timing per request** and, by default, **response bodies**: things content scripts can't see. Pair every call with `stop_network_capture`, which returns the log and detaches the debugger.
+
+**For performance work pass `metadataOnly: true`.** The capture then holds timing, sizes and addresses only: no response bodies, no submitted data, only allowlisted headers, and credential-like query values masked. Use it on production instances and whenever you do not need the content of a response.
 
 > Attaching the debugger shows Chrome's unavoidable yellow "SN Utils started debugging this browser" banner until you stop. Requires SN Utils **Pro** (and a build that ships the debugger adapter).
 
@@ -147,26 +229,35 @@ Start recording network traffic on the connected ServiceNow tab through the Chro
 }
 ```
 
+Performance capture of a whole page load:
+```json
+{ "id": "snc_1", "command": "start_network_capture", "params": { "tabId": 42, "metadataOnly": true } }
+```
+
 **Parameters:**
 - `urlFilter` (optional): Only record requests whose URL contains this substring (e.g. `/api/now`).
+- `metadataOnly` (optional, default `false`): Performance mode. Never captures bodies or submitted data (`hasPostData: true` marks a request that sent some), keeps only safe headers, masks credential-like query values (`sysparm_ck=[redacted]`) and raises the default `maxEntries` to 1000. Cannot be combined with `includeBodies: true` or `headers: "all"`.
+- `headers` (optional): `"all"` (default), `"safe"` or `"none"`. `"safe"` keeps only headers that describe caching, compression and timing (`cache-control`, `content-type`, `content-encoding`, `content-length`, `etag`, `server-timing`, `x-transaction-id` and similar) and drops everything else, including `Cookie`, `Set-Cookie`, `Authorization` and `X-UserToken`. `"none"` leaves both header maps out. Works with bodies kept.
 - `includeBodies` (optional, default `true`): Capture response bodies (capped per body; binary types like images/fonts/media are skipped).
-- `includeTypes` (optional): Array of CDP resource types to keep (e.g. `["XHR","Fetch","Document"]`). Overrides the default skip-list.
-- `maxEntries` (optional, default 250): Max requests to retain.
+- `includeTypes` (optional): Array of CDP resource types whose bodies to keep (e.g. `["XHR","Fetch","Document"]`). Overrides the default skip-list.
+- `maxEntries` (optional, default 250, or 1000 with `metadataOnly`; at most 5000): Max requests to retain. What does not fit is counted in `dropped` on stop.
 - `maxBodyBytes` (optional, default ~200000): Max decoded characters kept per body before truncation.
 - `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
 - `tabId` (optional): Target a specific browser tab.
 
 **Response (success):**
 ```json
-{ "status": "success", "result": { "capturing": true, "urlFilter": "/api/now", "includeBodies": true, "tabId": 42 } }
+{ "status": "success", "result": { "capturing": true, "urlFilter": null, "includeBodies": false, "headers": "safe", "metadataOnly": true, "maxEntries": 1000, "tabId": 42 } }
 ```
 
-**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE` (build without the debugger adapter), `E_DEBUGGER_BUSY` (DevTools/another debugger attached to that tab), `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+`headers` and `metadataOnly` state what the helper applied. A helper that cannot apply a requested restriction is refused with `E_UNSUPPORTED_HELPER` and nothing is captured.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE` (build without the debugger adapter), `E_UNSUPPORTED_HELPER` (`metadataOnly` / `headers` need a newer SN Utils Debug edition: update it and reopen the helper tab), `E_INVALID_PARAMS`, `E_DEBUGGER_BUSY` (DevTools/another debugger attached to that tab), `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
 
 **Tip:** Start the capture, then drive the page (`navigate` / `run_ui_action` / `click_element`), then `stop_network_capture` to read what fired.
 
 ### `stop_network_capture` ⚡ (Remote - Async · Pro)
-Stop the capture started by `start_network_capture` and return the recorded requests. Detaches the Chrome debugger (dropping the banner) unless a console capture or dialog handler is still active on the tab.
+Stop the capture started by `start_network_capture` and return the recorded requests with a summary. Detaches the Chrome debugger (dropping the banner) unless another capture or a dialog handler is still active on the tab.
 
 **Request:**
 ```json
@@ -174,6 +265,9 @@ Stop the capture started by `start_network_capture` and return the recorded requ
 ```
 
 **Parameters:**
+- `saveToFile` (optional, default `false`): Write the complete result to a JSON file under `captures/` in the workspace and return `summary`, `frames`, `count` and `dropped` with the file's path, without the `requests` list. A page load is hundreds of requests: this keeps them out of the conversation and still on hand. Search the file for the requests you need.
+- `fileName` (optional): A name for that file (letters, digits, dot, dash, underscore; `.json` is added). Implies `saveToFile`. Default `network_<date>T<time>.json`. An existing file is never replaced: `E_FILE_EXISTS`, and the capture keeps running.
+- `summaryOnly` (optional, default `false`): Return the summary without the `requests` list and without keeping it anywhere. The capture is gone once stopped, so prefer `saveToFile` unless you are sure you will not need a single request.
 - `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
 - `tabId` (optional): Target a specific browser tab (use the one returned by `start_network_capture`).
 
@@ -182,27 +276,101 @@ Stop the capture started by `start_network_capture` and return the recorded requ
 {
   "status": "success",
   "result": {
-    "count": 2,
+    "count": 36,
+    "dropped": 0,
     "tabId": 42,
     "requests": [
       {
-        "url": "https://acme.service-now.com/api/now/table/incident",
+        "url": "https://acme.service-now.com/api/now/table/incident?sysparm_limit=1",
         "method": "GET",
-        "type": "XHR",
+        "type": "Fetch",
         "status": 200,
         "mimeType": "application/json",
-        "responseHeaders": { "...": "..." },
+        "frameId": "58D5B7C4BA648E8FDA4F3B2D7FC9E80D",
+        "source": "instance",
+        "initiator": { "type": "script", "url": "https://acme.service-now.com/scripts/app.js", "source": "instance", "extension": "chrome-extension://imjkemgdgfakdbobaoagilnoanibajeb" },
+        "protocol": "h2",
+        "connectionReused": true,
+        "startTimeMs": 1063683852,
+        "endTimeMs": 1063684103.7,
+        "durationMs": 251.7,
+        "timing": { "queuedMs": 0.2, "stalledMs": 0.1, "sendMs": 0, "waitMs": 251.2, "downloadMs": 0.1 },
+        "encodedDataLength": 365,
+        "responseHeaders": { "Content-Type": "application/json", "Server-Timing": "db;dur=12.5" },
         "body": "{\"result\":[...]}",
         "bodyTruncated": false
       }
+    ],
+    "summary": {
+      "total": { "count": 36, "failed": 0, "fromCache": 0, "transferBytes": 3537326 },
+      "bySource": {
+        "instance": { "count": 7, "failed": 0, "fromCache": 0, "transferBytes": 3626 },
+        "extension": { "count": 27, "failed": 0, "fromCache": 0, "transferBytes": 3533476 },
+        "third-party": { "count": 2, "failed": 0, "fromCache": 0, "transferBytes": 224 }
+      },
+      "byInitiator": {
+        "instance": { "count": 5, "failed": 0, "fromCache": 0, "transferBytes": 1431 },
+        "extension": { "count": 28, "failed": 0, "fromCache": 0, "transferBytes": 3533841 },
+        "other": { "count": 3, "failed": 0, "fromCache": 0, "transferBytes": 2054 }
+      },
+      "byExtension": {
+        "chrome-extension://imjkemgdgfakdbobaoagilnoanibajeb": {
+          "isSnUtils": true,
+          "ownFiles": { "count": 27, "failed": 0, "fromCache": 0, "transferBytes": 3533476 },
+          "started": { "count": 28, "failed": 0, "fromCache": 0, "transferBytes": 3533841 }
+        }
+      },
+      "byType": { "Document": { "count": 3, "failed": 0, "fromCache": 0, "transferBytes": 2419 } },
+      "byFrame": { "58D5B7C4BA648E8FDA4F3B2D7FC9E80D": { "count": 20, "failed": 0, "fromCache": 0, "transferBytes": 1800000 } },
+      "slowest": [
+        { "url": "https://acme.service-now.com/api/now/table/incident?sysparm_limit=1", "method": "GET", "type": "Fetch", "status": 200, "durationMs": 251.7, "waitMs": 251.2, "downloadMs": 0.1, "source": "instance", "initiator": "extension", "extension": "chrome-extension://imjkemgdgfakdbobaoagilnoanibajeb", "frameId": "58D5B7C4BA648E8FDA4F3B2D7FC9E80D" }
+      ]
+    },
+    "frames": [
+      { "frameId": "58D5B7C4BA648E8FDA4F3B2D7FC9E80D", "parentFrameId": null, "url": "https://acme.service-now.com/now/nav/ui/classic/params/target/incident.do", "name": "", "isMain": true },
+      { "frameId": "CE3D03058A03298DFED17953FD598661", "parentFrameId": "58D5B7C4BA648E8FDA4F3B2D7FC9E80D", "url": "https://acme.service-now.com/incident.do?sys_id=abc", "name": "gsft_main", "isMain": false }
     ]
   }
 }
 ```
 
-Each entry may also include `requestHeaders`, `postData`, `encodedDataLength`, `remoteIP`, `fromCache`, and — on failures — `failed`, `errorText`. `body` is omitted when unavailable; `bodyBase64: true` marks binary bodies.
+**Response with `saveToFile`:** the same result without `requests`, plus where it was written:
+```json
+{
+  "status": "success",
+  "result": {
+    "saved": true,
+    "filePath": "/workspace/captures/network_2026-12-09T15-04-05.json",
+    "fileName": "network_2026-12-09T15-04-05.json",
+    "bytes": 184302,
+    "count": 36,
+    "dropped": 0,
+    "summary": { "total": { "count": 36, "failed": 0, "fromCache": 0, "transferBytes": 3537326 } },
+    "frames": [],
+    "tabId": 42
+  }
+}
+```
+The file holds `{ "command", "savedAt", "result" }`, with `result` exactly as this command returns it without `saveToFile`. If the file cannot be written after the capture was stopped, the answer is `saved: false` with `saveError` and the `requests` list in the reply, so the capture is not lost. The `captures/` folder gets a `.gitignore` when it is created.
 
-**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+**Per request:**
+- `timing`: the phases of the DevTools Timing tab, in milliseconds: `queuedMs`, `stalledMs`, `proxyMs`, `dnsMs`, `connectMs`, `sslMs`, `sendMs`, `waitMs` (waiting for the server: time to first byte) and `downloadMs`. A phase that did not happen is left out: a reused connection has no `dnsMs`, `connectMs` or `sslMs`. A request served from cache has no `timing`.
+- `startTimeMs`, `endTimeMs`, `durationMs`: milliseconds on the browser's own clock, the same clock `stop_lifecycle_capture` uses, so requests and load milestones of one tab can be compared.
+- `frameId`: the frame that made the request; resolve it with `frames` (`name: "gsft_main"` is the classic content frame, `isMain` the shell or top document).
+- `source`: where the request went: `instance` (same origin as the tab), `extension` (a file of a browser extension), `third-party` (another origin) or `inline` (`data:` / `blob:`).
+- `initiator`: who started it. `url` is the script or document that issued the request and `source` says where that one lives. `extension` is set when a script of a browser extension is anywhere in the call stack, also when a page library issued the request for it; that is how you tell what an extension requests from the instance.
+- `protocol`, `connectionReused`, `connectionId`, `remoteIP`, `encodedDataLength` (bytes over the wire), `cache` (`memory` / `disk`) with `fromCache`, `fromServiceWorker`, `redirects` (`[{ url, status }]`, the hops before this URL).
+- `requestHeaders`, `responseHeaders` (subject to the `headers` mode), `postData` and `body` (never with `metadataOnly`; `hasPostData: true` then marks a request that sent data), `bodyTruncated`, `bodyBase64`, and on failures `failed`, `errorText`, `canceled`.
+
+**Summary:** `total` and each group count requests, `failed` (did not complete, or answered 4xx/5xx), `fromCache` and `transferBytes`.
+- `bySource` groups by where a request went, `byInitiator` by who started it: `extension` (an extension script in the call stack), `instance`, `third-party`, `inline`, or `other` (no script on record: a navigation, or a request the browser made itself). An instance request that an extension started counts under `instance` in `bySource` and under `extension` in `byInitiator`.
+- `byExtension` has one entry per extension, keyed by its origin: `ownFiles` (its own files that were requested) and `started` (requests with one of its scripts in the call stack; a file it injects itself counts in both). `isSnUtils: true` marks SN Utils. An extension that wraps the page's own `fetch` or `XMLHttpRequest` is in the call stack of every request the page makes.
+- `slowest` lists up to ten requests by `durationMs`, each with its `initiator` group and, when there is one, its `extension`.
+- `dropped` is the number of requests left out because `maxEntries` was reached: raise `maxEntries` or narrow `urlFilter` and repeat when it is not 0.
+
+**Limits:** A frame from another site (rare on ServiceNow pages) runs in its own browser process. Its document request is listed as `third-party`; the frame is not in `frames` and what it loads itself is not captured.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_INVALID_PARAMS`, `E_FILE_EXISTS`, `E_SECURITY` (the file would not land inside `captures/`), `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`. A refused file is reported before the capture is stopped, so the capture keeps running and can be stopped again.
 
 ### `start_console_capture` ⚡ (Remote - Async · Pro)
 Start capturing `console.*` output, log entries, and **uncaught exceptions** on the connected ServiceNow tab through the Chrome debugger (CDP). Pair with `stop_console_capture`.
@@ -376,3 +544,188 @@ Force-detach the Chrome debugger from the connected tab. Removes the yellow "SN 
 ```
 
 **Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+
+### `get_page_metrics` ⚡ (Remote - Async · Pro)
+Read the memory and DOM size of the connected ServiceNow tab through the Chrome debugger (CDP): JS heap, DOM nodes, documents, frames and event listeners for the tab, and element counts per frame. With `sampleMs` it also measures the main-thread work (tasks, script, layout, style) during that window. Numbers and addresses only; nothing from the page content is returned.
+
+> Briefly attaches the Chrome debugger (banner flashes, then detaches; with `sampleMs` it stays for the length of the window). Requires SN Utils **Pro** and the Debug edition.
+
+**Request:**
+```json
+{ "id": "gpm_1", "command": "get_page_metrics", "params": { "tabId": 42, "sampleMs": 2000 } }
+```
+
+**Parameters:**
+- `sampleMs` (optional, 0 to 10000): Also report the work the tab did during this many milliseconds. Use it while the page is idle to find background work (polling, observers, timers), or start it right before the user repeats a sluggish action.
+- `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
+- `tabId` (optional): Target a specific browser tab.
+
+**Response (success):**
+```json
+{
+  "status": "success",
+  "result": {
+    "metrics": { "jsHeapUsedBytes": 52000000, "jsHeapTotalBytes": 80000000, "domNodes": 5100, "documents": 3, "frames": 3, "jsEventListeners": 2400, "layoutObjects": 1900, "resources": 140 },
+    "heapScope": "same-site-frames",
+    "work": { "windowMs": 2003, "taskMs": 310.4, "scriptMs": 221.9, "v8CompileMs": 0.4, "layoutMs": 31.2, "recalcStyleMs": 18.1, "layoutCount": 7, "recalcStyleCount": 12, "jsHeapUsedDeltaBytes": 384296, "domNodesDelta": 17 },
+    "frames": [
+      { "frameId": "58D5…", "parentFrameId": null, "url": "https://acme.service-now.com/now/nav/ui/classic/params/target/incident.do", "name": "", "isMain": true, "reachable": true, "elements": 4200, "shadowRoots": 310, "iframes": 1, "scripts": 60, "styleSheets": 12 },
+      { "frameId": "CE3D…", "parentFrameId": "58D5…", "url": "https://acme.service-now.com/incident.do?sys_id=abc", "name": "gsft_main", "isMain": false, "reachable": true, "elements": 900, "shadowRoots": 0, "iframes": 0, "scripts": 45, "styleSheets": 9 }
+    ],
+    "tabId": 42
+  }
+}
+```
+
+**Reading it:**
+- `metrics` describe the whole tab. The shell and the classic content frame share one browser process and one JS heap (`heapScope: "same-site-frames"`), so the heap cannot be split per frame.
+- `frames[].elements` counts every element of that frame, including those inside open shadow roots (where Next Experience keeps most of its DOM). `reachable: false` means the frame could not be read just now.
+- `work` is only present with `sampleMs`. Chrome counts this work only while it is being observed, so it is always the work during the window, never a total since page load. `taskMs` near `windowMs` means the main thread was busy the whole time.
+- Call it twice (for example before and after working on a page for a while) and compare `jsHeapUsedBytes`, `domNodes` and `jsEventListeners` to see growth.
+
+**Limits:** A frame from another site runs in its own process and is not listed.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_UNSUPPORTED_HELPER` (the helper is older than this command: update the SN Utils Debug edition and reopen the helper tab), `E_INVALID_PARAMS`, `E_DEBUGGER_BUSY`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+
+### `get_load_timing` ⚡ (Remote - Async · Pro)
+Read what each frame of the connected ServiceNow tab recorded about its own load, through the Chrome debugger (CDP): navigation timing, first paint, long tasks, and the ServiceNow load marks of a classic page (parse, css, script, database context). It reads what the page already holds, so it works **after** the page has loaded, without a capture having been running. Numbers and a few fixed words only; no page text.
+
+> Briefly attaches the Chrome debugger (banner flashes, then detaches). Requires SN Utils **Pro** and the Debug edition. It runs a fixed, read-only script in each frame; you cannot pass a script of your own.
+
+**Request:**
+```json
+{ "id": "glt_1", "command": "get_load_timing", "params": { "tabId": 42 } }
+```
+
+**Parameters:**
+- `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
+- `tabId` (optional): Target a specific browser tab.
+
+**Response (success):**
+```json
+{
+  "status": "success",
+  "result": {
+    "count": 2,
+    "tabId": 42,
+    "frames": [
+      {
+        "frameId": "58D5…", "parentFrameId": null, "url": "https://acme.service-now.com/now/nav/ui/classic/params/target/incident.do", "name": "", "isMain": true, "reachable": true,
+        "readyState": "complete", "timeOriginMs": 1796834738617, "nowMs": 8459.2,
+        "navigation": { "type": "navigate", "protocol": "h2", "redirectCount": 0, "dnsMs": 0, "connectMs": 0, "waitMs": 180.3, "downloadMs": 12.1, "responseEndMs": 195.9, "domInteractiveMs": 640.2, "domContentLoadedMs": 655.7, "domCompleteMs": 2156.5, "loadEventEndMs": 2158, "transferSize": 15760, "encodedBodySize": 12760, "decodedBodySize": 61200, "serverTiming": [] },
+        "paint": { "firstPaintMs": 720, "firstContentfulPaintMs": 720 },
+        "longTasks": { "count": 3, "totalMs": 610, "maxMs": 340, "selfCount": 1, "selfMs": 130, "entries": [{ "startMs": 700.5, "durationMs": 130, "context": "self" }, { "startMs": 1212.7, "durationMs": 340, "context": "same-origin-descendant" }] }
+      },
+      {
+        "frameId": "CE3D…", "parentFrameId": "58D5…", "url": "https://acme.service-now.com/incident.do?sys_id=abc", "name": "gsft_main", "isMain": false, "reachable": true,
+        "readyState": "complete", "timeOriginMs": 1796834739317.7, "nowMs": 7758.5, "startedAfterMainMs": 700.7,
+        "navigation": { "type": "navigate", "protocol": "h2", "waitMs": 410.5, "downloadMs": 8, "domContentLoadedMs": 1147.5, "loadEventEndMs": 1349 },
+        "paint": {},
+        "longTasks": { "count": 1, "totalMs": 340, "maxMs": 340, "selfCount": 1, "selfMs": 340, "entries": [{ "startMs": 512, "durationMs": 340, "context": "self" }] },
+        "servicenow": {
+          "xperf": { "parseBegin": 1303, "parseEnd": 1366, "cssBegin": 1303, "cssEnd": 1321, "scriptBegin": 1321, "scriptEnd": 1366, "dbContextBegin": 1759, "dbContextEnd": 1882, "z": 1796833365346 },
+          "phases": { "parseMs": 63, "cssMs": 18, "scriptMs": 45, "dbContextMs": 123 }
+        }
+      }
+    ]
+  }
+}
+```
+
+**Reading it:**
+- `navigation` times are milliseconds since that frame's own navigation start. `waitMs` is the server's time to first byte for the document; `domContentLoadedMs` and `loadEventEndMs` are the browser milestones. `serverTiming` lists what the server sent in a `Server-Timing` header, when it sends one.
+- `startedAfterMainMs` on a content frame is how long after the shell its document started loading: the gap between the Next Experience shell and the classic page inside it.
+- `servicenow` is present on classic pages that publish the platform's own load marks. `phases` pairs each `…Begin` mark with its `…End` mark; `xperf` holds the raw marks as the page recorded them.
+- `longTasks` are main-thread tasks over 50 ms seen by that frame. Chrome reports a task to every same-origin frame of the page, so the same task appears under the shell and under the content frame. `context` says whose it was: `self` is this frame's own work, `same-origin-descendant` a frame below it, `same-origin-ancestor` a frame above it. Add up `selfMs` across frames, never `totalMs`.
+- `reachable: false` means the frame could not be read just now (for example it is still loading).
+
+**Limits:** A frame from another site runs in its own process and is not listed. The browser records only the first 200 long tasks of a document; on a page that has been open for a long time use `get_page_metrics` with `sampleMs` to measure the work happening now.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_UNSUPPORTED_HELPER` (the helper is older than this command: update the SN Utils Debug edition and reopen the helper tab), `E_DEBUGGER_BUSY`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+
+### `start_lifecycle_capture` ⚡ (Remote - Async · Pro)
+Start recording the frame and page lifecycle of the connected ServiceNow tab through the Chrome debugger (CDP): when each frame navigates and reaches `DOMContentLoaded`, `load`, network idle and first paint, plus how much main-thread work the tab does meanwhile. Start it, drive the page, then call `stop_lifecycle_capture` to read the result. Addresses and times only; no page content.
+
+> Shows Chrome's yellow debugger banner until stopped. Requires SN Utils **Pro** and the Debug edition.
+
+**Request:**
+```json
+{ "id": "slc_1", "command": "start_lifecycle_capture", "params": { "tabId": 42 } }
+```
+
+**Parameters:**
+- `maxEvents` (optional, default 2000, at most 10000): Max events to retain. What does not fit is counted in `dropped` on stop.
+- `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
+- `tabId` (optional): Target a specific browser tab.
+
+**Response (success):**
+```json
+{ "status": "success", "result": { "capturing": true, "startTimeMs": 1063683840.4, "maxEvents": 2000, "tabId": 42 } }
+```
+
+`startTimeMs` is on the browser's own clock, the same clock network capture entries use.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_UNSUPPORTED_HELPER` (the helper is older than this command: update the SN Utils Debug edition and reopen the helper tab), `E_INVALID_PARAMS`, `E_DEBUGGER_BUSY`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.
+
+**Tip:** Start it together with `start_network_capture` (`metadataOnly: true`) on the same `tabId`, then `navigate` in that tab. Both results share a clock and frame ids, so you can place each request between the milestones of its frame.
+
+### `stop_lifecycle_capture` ⚡ (Remote - Async · Pro)
+Stop the capture started by `start_lifecycle_capture` and return the load milestones per frame, the event timeline and the main-thread work during the capture. Detaches the Chrome debugger (dropping the banner) unless another capture or a dialog handler is still active on the tab.
+
+**Request:**
+```json
+{ "id": "slc_2", "command": "stop_lifecycle_capture", "params": { "tabId": 42 } }
+```
+
+**Parameters:**
+- `saveToFile` (optional, default `false`): Write the complete result to a JSON file under `captures/` in the workspace and return it without the `events` timeline, plus `saved`, `filePath`, `fileName` and `bytes`. `frames[].loads[]` (the milestones) stays in the reply.
+- `fileName` (optional): A name for that file (letters, digits, dot, dash, underscore; `.json` is added). Implies `saveToFile`. Default `lifecycle_<date>T<time>.json`. An existing file is never replaced: `E_FILE_EXISTS`, and the capture keeps running.
+- `url` (optional): URL pattern to find the tab (default `https://*.service-now.com/*`).
+- `tabId` (optional): Target a specific browser tab (use the one returned by `start_lifecycle_capture`).
+
+**Response (success):**
+```json
+{
+  "status": "success",
+  "result": {
+    "capture": { "startTimeMs": 1063683840.4, "endTimeMs": 1063684872.4, "durationMs": 1032 },
+    "frames": [
+      {
+        "frameId": "58D5…", "parentFrameId": null, "url": "https://acme.service-now.com/now/nav/ui/classic/params/target/incident.do", "name": "", "isMain": true,
+        "loads": [
+          { "loaderId": "91A2…", "url": null, "milestones": { "commit": -60.4, "DOMContentLoaded": -56.8, "load": -40.4, "networkIdle": -33.7 }, "beforeCapture": true },
+          { "loaderId": "DA92…", "url": "https://acme.service-now.com/now/nav/ui/classic/params/target/incident.do", "navigationType": "Navigation", "milestones": { "init": 6.3, "DOMContentLoaded": 13.6, "firstPaint": 21.9, "firstContentfulPaint": 21.9, "load": 160.4, "networkAlmostIdle": 196.1, "networkIdle": 263.6 } }
+        ]
+      },
+      {
+        "frameId": "CE3D…", "parentFrameId": "58D5…", "url": "https://acme.service-now.com/incident.do?sys_id=abc", "name": "gsft_main", "isMain": false,
+        "loads": [
+          { "loaderId": "DC33…", "url": "https://acme.service-now.com/incident.do?sys_id=abc", "navigationType": "Navigation", "milestones": { "init": 15.6, "DOMContentLoaded": 158.1, "load": 159.7, "networkAlmostIdle": 177.7, "networkIdle": 196 } }
+        ]
+      }
+    ],
+    "events": [
+      { "type": "frameStartedLoading", "frameId": "58D5…", "timeMs": 1063683844.4, "sinceStartMs": 4, "approximate": true },
+      { "type": "lifecycle", "name": "init", "frameId": "58D5…", "loaderId": "DA92…", "timeMs": 1063683846.7, "sinceStartMs": 6.3 }
+    ],
+    "count": 31,
+    "dropped": 0,
+    "work": { "windowMs": 1032, "taskMs": 191.4, "scriptMs": 159.9, "v8CompileMs": 0.4, "layoutMs": 1.2, "recalcStyleMs": 1.1, "layoutCount": 7, "recalcStyleCount": 12, "jsHeapUsedDeltaBytes": 3842964, "domNodesDelta": 817 },
+    "metrics": { "jsHeapUsedBytes": 5652512, "jsHeapTotalBytes": 8732672, "domNodes": 843, "documents": 12, "frames": 10, "jsEventListeners": 167 },
+    "tabId": 42
+  }
+}
+```
+
+**Reading it:**
+- `frames[].loads[]` is one entry per document a frame loaded during the capture, with `milestones` in milliseconds since the capture started (`sinceStartMs`). Start here; `events` is the full timeline behind it.
+- Milestone names come from Chrome: `init` (the load starts), `commit`, `DOMContentLoaded`, `load`, `firstPaint`, `firstContentfulPaint`, `networkAlmostIdle`, `networkIdle`.
+- `beforeCapture: true` marks a document that was already loaded when the capture started. Chrome replays its milestones with their original times, so they are negative. Ignore that load when you measure a navigation you triggered.
+- `events` also holds frame events (`frameAttached`, `frameNavigated`, `frameStartedLoading`, `frameStoppedLoading`, `frameDetached`, `navigatedWithinDocument`). Chrome sends these without a time, so they are stamped on arrival and marked `approximate: true`: a few milliseconds late. `lifecycle` events carry the browser's exact time.
+- `timeMs` is on the same clock as `startTimeMs` / `endTimeMs` of network capture entries, and `frameId` is the same id, so a request can be placed between the milestones of its frame.
+- `work` is the main-thread work of the tab between start and stop (same fields as `get_page_metrics` with `sampleMs`); `metrics` are the counters at the end.
+- `dropped` is the number of events left out because `maxEvents` was reached.
+
+**Limits:** A frame from another site runs in its own process and is not reported. A navigation that changes the address without loading a new top document is reported as `navigatedWithinDocument`; only frames that really loaded a document get a new entry in `loads`.
+
+**Error codes:** `E_PRO_REQUIRED`, `E_CDP_UNAVAILABLE`, `E_UNSUPPORTED_HELPER`, `E_INVALID_PARAMS`, `E_FILE_EXISTS`, `E_SECURITY`, `E_NO_TAB`, `E_BROWSER_DISCONNECTED`, `E_TIMEOUT`.

@@ -184,7 +184,11 @@ const MANIFEST_OUTPUT = path.join(SKILLS_DIR, '_skills.json');
 //               from record-composed ones, and adds the page self-description,
 //               source recovery and the Lux shell.
 //   v39 -> v40: one-call live discovery and a registry-generated command index.
-const INSTRUCTIONS_VERSION = 40;
+//   v40 -> v41: browser debugger performance troubleshooting: get_page_metrics,
+//               get_load_timing, start/stop_lifecycle_capture; network capture
+//               gains timing per request, frame and source attribution, a
+//               summary, the metadataOnly mode and the headers allowlist.
+const INSTRUCTIONS_VERSION = 41;
 
 // Marker that identifies a file as an extension-managed skill. The extension
 // only ever deletes files that carry this marker, so user-authored files in the
@@ -204,7 +208,7 @@ const COMMAND_GROUPS: Array<{ label: string; cmds: string[] }> = [
 	{ label: 'File-system helpers', cmds: ['list_tables', 'list_artifacts', 'check_name_exists', 'get_file_structure', 'validate_path'] },
 	{ label: 'Browser helpers', cmds: ['open_in_browser', 'get_served_url', 'refresh_preview', 'take_screenshot', 'navigate_and_screenshot', 'run_slash_command', 'activate_tab', 'switch_context', 'upload_attachment', 'download_attachment', 'delete_attachment'] },
 	{ label: 'Live form / page (g_form bridge)', cmds: ['navigate', 'set_field', 'get_form_state', 'run_ui_action', 'click_element'] },
-	{ label: 'Browser debugger (CDP · Pro)', cmds: ['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach'] },
+	{ label: 'Browser debugger (CDP · Pro)', cmds: ['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach', 'get_page_metrics', 'get_load_timing', 'start_lifecycle_capture', 'stop_lifecycle_capture'] },
 ];
 
 const COMMAND_ORDER = COMMAND_GROUPS.flatMap((g) => g.cmds);
@@ -213,7 +217,7 @@ const COMMAND_ORDER = COMMAND_GROUPS.flatMap((g) => g.cmds);
 // debugger/CDP commands live in the browser-debug skill; all others live in the
 // agent-api skill.
 const FORM_COMMANDS = new Set(['navigate', 'set_field', 'get_form_state', 'run_ui_action', 'click_element']);
-const CDP_COMMANDS = new Set(['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach']);
+const CDP_COMMANDS = new Set(['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach', 'get_page_metrics', 'get_load_timing', 'start_lifecycle_capture', 'stop_lifecycle_capture']);
 
 // The everyday cheat-sheet that stays inline in the core so common tasks are
 // zero-hop. Keep this short — it is a teaser, not the catalog.
@@ -265,10 +269,10 @@ const SKILLS: SkillDef[] = [
 		name: 'snu-browser-debug',
 		title: 'SN ScriptSync — Browser Debugger (CDP)',
 		description:
-			'Drive the connected ServiceNow tab through the Chrome DevTools Protocol (Pro): capture network requests + response bodies, capture console output and uncaught exceptions, take full-page/element screenshots beyond the viewport, and auto-handle (and record) native confirm/alert/prompt/beforeunload dialogs. Read this when you need network bodies, console errors, a whole-page screenshot, or dialog text — capabilities the normal content-script bridge cannot provide. Also holds the "Verify a change end to end" loop to run after any write that changes browser behaviour (Pro / Trial). Note the unavoidable Chrome debugger banner and the Pro requirement.',
-		intro: 'Escalation layer that uses the Chrome debugger for what content scripts cannot do: network/console capture, full-page screenshots, and native dialog handling.',
+			'Drive the connected ServiceNow tab through the Chrome DevTools Protocol (Pro): capture network requests + response bodies, capture console output and uncaught exceptions, take full-page/element screenshots beyond the viewport, and auto-handle (and record) native confirm/alert/prompt/beforeunload dialogs. Read this when you need network bodies, console errors, a whole-page screenshot, or dialog text — capabilities the normal content-script bridge cannot provide. Also read this to find out why a page is slow: request timing per phase, load milestones per frame, long tasks, ServiceNow load marks, memory and DOM size, without capturing response bodies or session data. Also holds the "Verify a change end to end" loop to run after any write that changes browser behaviour (Pro / Trial). Note the unavoidable Chrome debugger banner and the Pro requirement.',
+		intro: 'Escalation layer that uses the Chrome debugger for what content scripts cannot do: network/console capture, full-page screenshots, native dialog handling, and performance measurements.',
 		sections: ['66-browser-debug'],
-		commands: ['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach'],
+		commands: ['start_network_capture', 'stop_network_capture', 'start_console_capture', 'stop_console_capture', 'capture_full_page', 'set_dialog_handler', 'clear_dialog_handler', 'debugger_detach', 'get_page_metrics', 'get_load_timing', 'start_lifecycle_capture', 'stop_lifecycle_capture'],
 	},
 	{
 		name: 'snu-artifacts',
