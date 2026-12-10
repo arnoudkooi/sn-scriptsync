@@ -2045,7 +2045,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 	vscode.commands.registerCommand('extension.snScriptSyncWelcome', () => {
 		const version: string = context.extension?.packageJSON?.version || '';
-		showWelcomePanel(context, version, false);
+		showWelcomePanel(context, version);
 	});
 
 	vscode.commands.registerCommand('extension.nowSdkDeploy', (resource?: vscode.Uri) => {
@@ -2186,8 +2186,8 @@ export function activate(context: vscode.ExtensionContext) {
 	}
 });
 
-	// First run / after an update: open the welcome + settings tab once per version.
-	maybeShowWelcomePanel(context);
+	// Show setup once after installation, without reopening it on updates.
+	void maybeShowWelcomePanel(context);
 
 }
 
@@ -2200,11 +2200,11 @@ export function deactivate() {
 }
 
 // ---------------------------------------------------------------------------
-// Welcome / what's-new tab (first install + after each version update)
+// Settings and release notes, shown once on installation or opened on request.
 // ---------------------------------------------------------------------------
 
-// Settings surfaced as inline toggles in the welcome tab. Labels/descriptions
-// mirror package.json so the tab is a one-stop place to review them on first run.
+// Settings surfaced as inline toggles in the Settings tab. Labels/descriptions
+// mirror package.json so the tab is a one-stop place to review configuration.
 // Every `sn-scriptsync.*` setting is surfaced here, so this page is the single
 // place to review them without going through VS Code Settings. Keep it in sync
 // with contributes.configuration in package.json when adding a setting.
@@ -2289,20 +2289,20 @@ const WELCOME_SETTINGS: WelcomeSetting[] = [
 	},
 ];
 
-function maybeShowWelcomePanel(context: vscode.ExtensionContext) {
+async function maybeShowWelcomePanel(context: vscode.ExtensionContext) {
 	try {
-		const currentVersion: string = context.extension?.packageJSON?.version || '';
-		if (!currentVersion) return;
-		const lastVersion = context.globalState.get<string>('snScriptSyncWelcomeVersion');
-		if (lastVersion === currentVersion) return; // already shown for this version
-		showWelcomePanel(context, currentVersion, !lastVersion);
-		context.globalState.update('snScriptSyncWelcomeVersion', currentVersion);
+		const version: string = context.extension?.packageJSON?.version || '';
+		if (!version) return;
+		// Reuse the existing marker so an upgrade does not look like a new install.
+		if (context.globalState.get<string>('snScriptSyncWelcomeVersion')) return;
+		await context.globalState.update('snScriptSyncWelcomeVersion', version);
+		showWelcomePanel(context, version);
 	} catch (e) {
 		debugLog(`welcome panel error: ${e}`);
 	}
 }
 
-function showWelcomePanel(context: vscode.ExtensionContext, version: string, isFirstRun: boolean) {
+function showWelcomePanel(context: vscode.ExtensionContext, version: string) {
 	const panel = vscode.window.createWebviewPanel(
 		'snScriptSyncWelcome',
 		'sn-scriptsync Settings',
@@ -2314,7 +2314,7 @@ function showWelcomePanel(context: vscode.ExtensionContext, version: string, isF
 	const settings = WELCOME_SETTINGS.map(s => ({ ...s, value: config.get(s.key, s.default as any) }));
 	const highlights = getChangelogHighlightsHtml(context, version);
 
-	panel.webview.html = getWelcomeHtml(version, isFirstRun, settings, highlights);
+	panel.webview.html = getWelcomeHtml(version, settings, highlights);
 
 	panel.webview.onDidReceiveMessage((msg: any) => {
 		if (msg?.type === 'updateSetting' && typeof msg.key === 'string') {
@@ -2410,15 +2410,12 @@ function getWelcomeNonce(): string {
 
 function getWelcomeHtml(
 	version: string,
-	isFirstRun: boolean,
 	settings: (WelcomeSetting & { value: boolean | string | number })[],
 	highlightsHtml: string
 ): string {
 	const nonce = getWelcomeNonce();
 	const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-	const intro = isFirstRun
-		? 'Thanks for installing sn-scriptsync. Every setting lives on this page, so you can review them all here rather than hunting through VS Code Settings.'
-		: `Updated to v${esc(version)}. Every sn-scriptsync setting is on this page, along with what changed in this release.`;
+	const intro = 'Review your sn-scriptsync settings and what changed in this release.';
 
 	const renderSetting = (s: WelcomeSetting & { value: boolean | string | number }) => {
 		const meta = `

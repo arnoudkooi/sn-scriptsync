@@ -2,6 +2,7 @@
 
 ## 4.10.10 (2026-12-09)
 
+- **Keep your editor focused after ScriptSync updates:** the Settings tab opens automatically only once after installation. Open it again with **sn-scriptsync: Settings** or **Info → Settings** in the sidebar. Updates and normal startup no longer open the tab. <!-- reported-by: IB / Slack 2026-12-10 --> <!-- web: skip -->
 - **Find out why a ServiceNow page is slow, without capturing its data:** agents get `get_page_metrics` (memory, DOM size, main-thread work), `get_load_timing` (navigation timing, long tasks and ServiceNow load marks per frame) and `start_lifecycle_capture` / `stop_lifecycle_capture` (load milestones per frame). Network capture adds timing per request, the frame, source and starting extension of each request and a summary, plus `metadataOnly` and `headers: "safe"` to leave out bodies, cookies and tokens. With `saveToFile` the full request list goes to `captures/` in the workspace instead of the conversation. Requires the updated SN Utils Debug edition. <!-- reported-by: SNU0000010254 --> <!-- web: skip -->
 
 ## `@snutils/snu` 0.6.8 (2026-12-09)
