@@ -119,6 +119,17 @@ test('Detach: a spawn that yields no PID is an error, not a silent success', asy
   );
 });
 
+test('Detach: missing process metadata only permits recognizing the same standalone bridge', async () => {
+  for (const response of [health(42), health(43), { ...health(42), hostKind: 'vscode' as const }, undefined]) {
+    const result = await reclaimPort(1978, {
+      findImpl: async () => ({ pid: 42, command: '' }),
+      isServing: servingGuard(async () => response, { graceMs: 0 }),
+      terminateImpl: async () => assert.fail('an unidentified listener must be left alone'),
+    });
+    assert.equal(result.status, response?.pid === 42 && response.hostKind === 'standalone' ? 'serving' : 'refused_foreign');
+  }
+});
+
 test('Detach: servingGuard spares a bridge that only answers after a short delay', async () => {
   let calls = 0;
   const guard = servingGuard(async () => (++calls >= 4 ? health(1) : undefined), { graceMs: 1_000, intervalMs: 5 });

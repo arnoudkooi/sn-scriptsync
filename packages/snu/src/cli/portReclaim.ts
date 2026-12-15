@@ -178,7 +178,7 @@ export interface ReclaimOptions {
    * own "nothing answers" decision and this point another session may have
    * started a bridge that is still coming up.
    */
-  isServing?: (listener: PortListener) => Promise<boolean>;
+  isServing?: (listener: PortListener, requireMatch?: boolean) => Promise<boolean>;
 }
 
 /**
@@ -195,7 +195,12 @@ export async function reclaimPort(port: number, options: ReclaimOptions = {}): P
 
   const kind = classifyListener(listener.command);
   if (kind === 'vscode') return { status: 'refused_vscode', listener };
-  if (kind === 'unknown' && !options.force) return { status: 'refused_foreign', listener };
+  if (kind === 'unknown' && !options.force) {
+    // lsof may give us a PID even when the sandbox blocks ps. This probe can
+    // only spare a listener, never authorize stopping one.
+    if (!listener.command && await options.isServing?.(listener, true)) return { status: 'serving', listener };
+    return { status: 'refused_foreign', listener };
+  }
   if (options.isServing && (await options.isServing(listener))) return { status: 'serving', listener };
 
   const stopped = await terminate(listener.pid, port);

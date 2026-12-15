@@ -504,7 +504,8 @@ export async function startMcpServer(): Promise<void> {
     probeHealth: async (port: number) => {
       try {
         return await checkHealth(port);
-      } catch {
+      } catch (err: any) {
+        if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
         return undefined;
       }
     },

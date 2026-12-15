@@ -204,6 +204,18 @@ Interactive CLI commands check for a newer release at most once every 24 hours a
 
 ### MCP troubleshooting
 
+If `snu doctor` works in your normal terminal but fails inside an AI agent,
+check that agent's local network permissions. The CLI needs access to
+`127.0.0.1:1977` (or the bridge's configured HTTP port), including for discovery.
+`E_BRIDGE_ACCESS_DENIED` means the operating system or sandbox rejected that
+connection with `EPERM` or `EACCES`; it does not mean the bridge stopped.
+Allow the localhost connection through the agent's permission controls and retry
+`snu discover --json`. Restarting ScriptSync, running `/token`, or changing SNU's
+instance permissions does not lift a restriction imposed by the calling environment.
+
+For Codex, use its permissions control or a custom permission profile that permits
+the local bridge. See the [Codex permissions documentation](https://learn.chatgpt.com/docs/permissions#local-and-private-networks).
+
 - **`Missing instance URL or authentication token`:** make sure the MCP server is running, then run `/token` again from the intended ServiceNow instance.
 - **`E_BROWSER_DISCONNECTED`:** reopen the helper with `/token` and leave that tab open.
 - **An operation is disabled:** check both the host setting and the matching per-instance permission in the helper's Agent Access tab.

@@ -71,7 +71,9 @@ export async function resolveBridgeAttachment(probes: AttachmentProbes): Promise
 				mayReclaimPorts: false,
 			};
 		}
-	} catch {
+	} catch (err: any) {
+		// A blocked probe cannot establish that it is safe to start a new bridge.
+		if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
 		// Discovery says nothing about whether a bridge is running — only that
 		// no usable descriptor was found. Fall through and ask the ports.
 	}

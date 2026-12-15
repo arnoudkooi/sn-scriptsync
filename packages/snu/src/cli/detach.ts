@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { ScriptSyncClientError, checkHealth } from '../client.js';
 import { inspectBridge } from './daemon.js';
+import type { PortListener } from './portReclaim.js';
 import { HealthResponse } from '../types.js';
 
 /**
@@ -248,13 +249,23 @@ export function isPidAlive(pid: number): boolean {
 export function servingGuard(
   probe: () => Promise<HealthResponse | undefined>,
   options: { graceMs?: number; intervalMs?: number } = {}
-): () => Promise<boolean> {
+): (listener?: PortListener, requireMatch?: boolean) => Promise<boolean> {
   const graceMs = options.graceMs ?? 2_000;
   const intervalMs = options.intervalMs ?? 100;
-  return async () => {
+  return async (listener, requireMatch) => {
     const deadline = Date.now() + graceMs;
     while (true) {
-      if (await probe().catch(() => undefined)) return true;
+      const health = await probe().catch((err) => {
+        if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
+        return undefined;
+      });
+      if (health) {
+        // Without process metadata, only recognize the same standalone listener.
+        if (requireMatch) {
+          return health.pid === listener?.pid && health.hostKind === 'standalone';
+        }
+        return true;
+      }
       if (Date.now() >= deadline) return false;
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
@@ -269,12 +280,14 @@ export async function probeServingBridge(cwd: string, httpPort: number): Promise
   try {
     const status = await inspectBridge({ cwd, healthPort: httpPort });
     if (status.running) return status.health;
-  } catch {
+  } catch (err: any) {
+    if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
     /* descriptor may be mid-write */
   }
   try {
     return await checkHealth(httpPort);
-  } catch {
+  } catch (err: any) {
+    if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
     return undefined;
   }
 }

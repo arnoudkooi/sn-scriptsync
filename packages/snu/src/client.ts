@@ -162,6 +162,32 @@ export class ScriptSyncClientError extends Error {
 /** A rejection by the HTTP token gate, before any command was dispatched. */
 class BridgeTokenRejectedError extends ScriptSyncClientError {}
 
+/** fetch wraps socket errors in cause (and sometimes AggregateError). */
+function bridgeAccessError(error: unknown, port: number): ScriptSyncClientError | undefined {
+  const pending: unknown[] = [error];
+  const seen = new Set<unknown>();
+  while (pending.length) {
+    const candidate: any = pending.pop();
+    if (!candidate || typeof candidate !== 'object' || seen.has(candidate)) continue;
+    seen.add(candidate);
+    if (candidate.code === 'EPERM' || candidate.code === 'EACCES') {
+      const denied = new ScriptSyncClientError(
+        `Local access to the ScriptSync bridge at 127.0.0.1:${port} was denied (${candidate.code}). ` +
+        'Allow this localhost connection in the calling terminal or agent\'s network permissions, then retry. ' +
+        'This does not mean the bridge is stopped; do not restart it based on this error.',
+        'E_BRIDGE_ACCESS_DENIED',
+        undefined,
+        { host: '127.0.0.1', port, osCode: candidate.code }
+      );
+      denied.cause = error;
+      return denied;
+    }
+    pending.push(candidate.cause);
+    if (Array.isArray(candidate.errors)) pending.push(...candidate.errors);
+  }
+  return undefined;
+}
+
 /**
  * Global port file path (~/.sn-scriptsync/agent-port.json).
  * Written when a Pro/Trial/Enterprise license is connected in the browser.
@@ -256,7 +282,8 @@ async function discoverEditorWorkspace(port: number): Promise<DiscoveryResult | 
         typeof health.workspaceRoot !== 'string' || !path.isAbsolute(health.workspaceRoot)) return undefined;
     const portFile = path.join(health.workspaceRoot, '.vscode', 'sn-agent-port.json');
     return await validatePortFile(portFile, false, { port, pid: health.pid });
-  } catch {
+  } catch (err: any) {
+    if (err?.code === 'E_BRIDGE_ACCESS_DENIED') throw err;
     // A missing, stale or mismatched descriptor cannot authorize recovery.
     // Lifecycle commands can still report the listener without signalling it.
     return undefined;
@@ -300,11 +327,15 @@ async function validatePortFile(
   if (typeof process.kill === 'function') {
     try {
       process.kill(data.pid, 0);
-    } catch {
-      throw new ScriptSyncClientError(
-        `Bridge process with PID ${data.pid} is no longer running (stale port file at ${filePath})`,
-        'E_STALE_PORT_FILE'
-      );
+    } catch (err: any) {
+      // Sandboxed clients may not be allowed to probe another process. Only
+      // the authenticated descriptor and matching health response authorize use.
+      if (err?.code !== 'EPERM' && err?.code !== 'EACCES') {
+        throw new ScriptSyncClientError(
+          `Bridge process with PID ${data.pid} is no longer running (stale port file at ${filePath})`,
+          'E_STALE_PORT_FILE'
+        );
+      }
     }
   }
 
@@ -358,6 +389,8 @@ export async function checkHealth(port: number, expectedPid?: number): Promise<H
     return health;
   } catch (err: any) {
     if (err instanceof ScriptSyncClientError) throw err;
+    const denied = bridgeAccessError(err, port);
+    if (denied) throw denied;
     throw new ScriptSyncClientError(
       `Cannot reach ScriptSync bridge on 127.0.0.1:${port}: ${err?.message || err}`,
       'E_BRIDGE_UNREACHABLE'
@@ -538,6 +571,8 @@ export class ScriptSyncClient {
       return json;
     } catch (err: any) {
       if (err instanceof ScriptSyncClientError) throw err;
+      const denied = bridgeAccessError(err, discovery.port);
+      if (denied) throw denied;
       if (err.name === 'AbortError') {
         throw new ScriptSyncClientError(
           `Command '${mapped.command}' timed out after ${effectiveTimeout / 1000}s`,

@@ -23,6 +23,8 @@ export interface DoctorSources {
 	descriptors: Array<{ path: string; data: any | null; error?: string }>;
 	/** Raw /api/health response, if any bridge answered. */
 	health?: any;
+	/** Local socket access was refused by the caller's environment. */
+	accessDeniedPorts?: number[];
 	/** Processes listening on the bridge ports. */
 	listeners: Array<{ port: number; pid: number; command: string; kind: string } | null>;
 	/** Owner lease contents, if present. */
@@ -55,6 +57,7 @@ export interface DoctorReport {
 	};
 	bridge: {
 		reachable: boolean;
+		accessDeniedPorts: number[];
 		hostKind: string | null;
 		pid: number | null;
 		workspaceRoot: string | null;
@@ -204,6 +207,8 @@ export function buildDoctorReport(sources: DoctorSources, now: number | null = n
 		},
 		bridge: {
 			reachable: !!health,
+			accessDeniedPorts: [...new Set((sources.accessDeniedPorts || [])
+				.filter((port) => Number.isInteger(port) && port > 0 && port <= 65535))],
 			hostKind: asString(health?.hostKind),
 			pid: asNumber(health?.pid),
 			workspaceRoot: asString(health?.workspaceRoot),
@@ -241,7 +246,13 @@ export function buildDoctorReport(sources: DoctorSources, now: number | null = n
 export function deriveFindings(report: DoctorReport): string[] {
 	const findings: string[] = [];
 
-	if (!report.bridge.reachable) {
+	if (!report.bridge.reachable && report.bridge.accessDeniedPorts.length) {
+		findings.push(
+			`This environment denied local access to the ScriptSync bridge on ${report.bridge.accessDeniedPorts.map((port) => `127.0.0.1:${port}`).join(', ')}. ` +
+			'Allow localhost connections in the calling terminal or agent\'s network permissions, then retry. ' +
+			'The bridge state is unknown; do not restart or take over a bridge based on this result.'
+		);
+	} else if (!report.bridge.reachable) {
 		findings.push('No bridge answered a health check on the known ports.');
 		if (report.listeners.length) {
 			findings.push(
@@ -367,7 +378,7 @@ export function formatDoctorReport(report: DoctorReport): string {
 	lines.push(`  Bridge API     ${report.versions.bridgeApi ?? 'unknown'}`);
 	lines.push(`  Node/platform  ${report.versions.node} on ${report.versions.platform}`);
 	lines.push('');
-	lines.push(`  Bridge         ${report.bridge.reachable ? 'answering' : 'not answering'}`);
+	lines.push(`  Bridge         ${report.bridge.reachable ? 'answering' : report.bridge.accessDeniedPorts.length ? 'access denied by this environment' : 'not answering'}`);
 	if (report.bridge.reachable) {
 		lines.push(`    host         ${report.bridge.hostKind ?? 'unknown'} (PID ${report.bridge.pid ?? '?'})`);
 		lines.push(`    workspace    ${report.bridge.workspaceRoot ?? 'not reported'}`);
@@ -459,15 +470,16 @@ export async function collectDoctorSources(options: {
   const lease = readJsonIfPresent(leaseFile).data;
 
   let health: any;
-  try {
-    health = await checkHealth(httpPort);
-  } catch {
-    // A descriptor may point at an ephemeral port instead of the fixed one.
-    for (const d of descriptors) {
-      const port = d.data?.port;
-      if (typeof port === 'number' && port !== httpPort) {
-        try { health = await checkHealth(port); break; } catch { /* keep looking */ }
-      }
+  const accessDeniedPorts: number[] = [];
+  // A descriptor may point at an ephemeral port instead of the fixed one.
+  const healthPorts = new Set([httpPort, ...descriptors.map((d) => d.data?.port)
+    .filter((port): port is number => Number.isInteger(port) && port > 0 && port <= 65535)]);
+  for (const port of healthPorts) {
+    try {
+      health = await checkHealth(port);
+      break;
+    } catch (err: any) {
+      if (err?.code === 'E_BRIDGE_ACCESS_DENIED') accessDeniedPorts.push(port);
     }
   }
 
@@ -544,6 +556,7 @@ export async function collectDoctorSources(options: {
     cliVersion: options.cliVersion,
     descriptors,
     health,
+    accessDeniedPorts,
     listeners,
     lease,
     instances,
