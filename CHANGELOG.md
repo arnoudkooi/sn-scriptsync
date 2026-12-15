@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## 4.10.11 (2026-12-15)
+
+- **Pending Saves** now ignores folder changes so saving a script no longer queues its table folder. [#170](https://github.com/arnoudkooi/sn-scriptsync/issues/170)
+
 ## 4.10.10 (2026-12-09)
 
 - **Keep your editor focused after ScriptSync updates:** the Settings tab opens automatically only once after installation. Open it again with **sn-scriptsync: Settings** or **Info → Settings** in the sidebar. Updates and normal startup no longer open the tab. <!-- reported-by: IB / Slack 2026-12-10 --> <!-- web: skip -->

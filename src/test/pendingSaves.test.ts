@@ -128,6 +128,17 @@ function fixture(t: TestContext, overrides: Record<string, any> = {}) {
     };
 }
 
+test('Pending Saves ignores parent folder and vanished file events after a save (#170)', async t => {
+    const f = fixture(t, { 'externalChanges.syncDelay': 0 });
+    f.change(f.file, 'v2');
+    f.change(path.dirname(f.file));
+    fs.unlinkSync(f.other);
+    f.change(f.other);
+    assert.deepEqual([...f.context.pendingFiles], [f.file]);
+    assert.equal((await f.rows()).length, 1);
+    assert.equal(f.sent.length, 0);
+});
+
 test('confirmed auto-sync stays out of Pending Saves after repeated delayed watcher and editor events', async t => {
     const f = fixture(t);
     f.change(); f.auto();

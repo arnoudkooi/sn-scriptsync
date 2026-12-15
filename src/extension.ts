@@ -1618,6 +1618,15 @@ function setupWatcher() {
 				return; // Not a synced instance folder
 			}
 
+			// A save can also trigger a change event for the parent directory (#170).
+			try {
+				if (!fs.statSync(uri.fsPath).isFile()) return;
+			} catch {
+				// The path may have disappeared before the watcher ran.
+				auditLog('watcher_event_ignored', { reason: 'stat_failed', filePath: uri.fsPath }, runId);
+				return;
+			}
+
 			// Ignore if this is a result of our own write. Time-window based (not
 			// one-shot): a single write can produce multiple watcher events.
 			if (ExtensionUtils.wasRecentSelfWrite(uri.fsPath)) {
