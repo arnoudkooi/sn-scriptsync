@@ -2,7 +2,7 @@
 	"name": "sn-scriptsync",
 	"displayName": "sn-scriptsync",
 	"description": "sn-scriptsync for VS Code. (Provided by SN Utils B.V.)",
-	"version": "4.10.11",
+	"version": "4.10.12",
 	"publisher": "arnoudkooicom",
 	"icon": "img/icon256.png",
 	"repository": {
@@ -734,7 +734,7 @@
 	},
 	"dependencies": {
 		"sass": "^1.100.0",
-		"ws": "^8.21.0",
+		"ws": "^8.23.2",
 		"xml-js": "1.6.11"
 	},
 	"resolutions": {
