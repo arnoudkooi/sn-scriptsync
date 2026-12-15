@@ -1,5 +1,14 @@
 # CHANGELOG.md
 
+## 4.10.12 (2026-12-15)
+
+- **Security update** for the local ScriptSync bridge. Updated `ws` to 8.23.2 to address a memory exhaustion vulnerability.
+
+## `@snutils/snu` 0.6.9 (2026-12-15)
+
+- Updated `ws` to 8.23.2 and refreshed the MCP SDK dependency lockfile to use `cross-spawn` 7.1.2 for Windows command handling.
+- `snu doctor` now explains when the calling environment blocks localhost access. The CLI can also recognize an existing standalone bridge when process details are unavailable.
+
 ## 4.10.11 (2026-12-15)
 
 - **Pending Saves** now ignores folder changes so saving a script no longer queues its table folder. [#170](https://github.com/arnoudkooi/sn-scriptsync/issues/170)
