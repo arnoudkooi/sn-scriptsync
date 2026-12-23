@@ -208,7 +208,9 @@ export function getCommandPolicy(req: AgentRequest): CommandPolicy {
       return { risk: 'read', gates: [], review: 'never' };
 
     case 'take_screenshot': {
-      const useCdp = req.params?.exactUrl === true || req.params?.cdp === true;
+      // exactUrl only selects a tab. An optional debugger fallback is
+      // checked separately so activeTab capture still works with CDP off.
+      const useCdp = req.params?.cdp === true;
       return { risk: 'read', gates: useCdp ? ['browserDebugger'] : [], review: 'never' };
     }
 

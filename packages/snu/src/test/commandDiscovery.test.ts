@@ -28,7 +28,7 @@ async function fixture(t: any, connected = true) {
     messages.push(message);
     pending.resolve(message.agentRequestId, { success: true, status: 200, data: { result: [{ sys_id: 'a' }] } });
   };
-  const dispatcher = new StandaloneDispatcher({ cwd: root, wsBridge: ws, pending, cliFlags: { updateRecords: true, createArtifacts: true, backgroundScripts: false } });
+  const dispatcher = new StandaloneDispatcher({ cwd: root, wsBridge: ws, pending, configOptions: { settingsFile: '', env: {} }, cliFlags: { updateRecords: true, createArtifacts: true, backgroundScripts: false } });
   t.after(() => { pending.rejectAll('E_CANCELLED', 'test done'); fs.rmSync(root, { force: true, recursive: true }); });
   const run = async (params = {}) => {
     const response = await dispatcher.dispatch({ id: 'discovery', command: 'get_discovery', instance: 'testinst', params });
@@ -60,6 +60,18 @@ test('unsupported command inspection includes its schema and explains the host l
   assert.equal(result.commands.length, 1);
   assert.equal(result.commands[0].availability.reasons[0].code, 'E_UNSUPPORTED_HOST');
   assert.ok(result.commands[0].paramsSchema.properties.selector);
+});
+
+test('debugger discovery reports the build requirement and follows the connected Debug helper', async t => {
+  const h = await fixture(t);
+  h.state.instanceGates.get(origin)!.gates.browserDebugger = 'auto';
+  const options = { command: 'take_screenshot', params: { cdp: true } };
+  const regular = (await h.run(options)).commands[0];
+  assert.deepEqual(regular.availability.reasons.map((r: any) => r.code), ['E_CDP_UNAVAILABLE']);
+  h.state.cdp = { available: true, reason: null };
+  const debug = (await h.run(options)).commands[0];
+  assert.equal(debug.availability.status, 'available');
+  assert.equal(debug.policy.gates[0].host, true);
 });
 
 test('disconnected standalone discovery stays useful without network calls', async t => {

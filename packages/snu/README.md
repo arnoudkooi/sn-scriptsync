@@ -171,7 +171,9 @@ ServiceNow then refuses or fails the operation, the result is
 `E_COMMAND_FAILED` with the remote status and response details; approval and
 execution outcome are deliberately reported as separate facts.
 
-Standalone mode also has fail-closed host gates. Background Scripts, record deletion, REST writes, and browser debugger access are disabled by default; artifact creation is enabled by default. Both the host gate and the instance gate must allow an operation.
+Standalone mode also checks host permissions. Background Scripts, record deletion and REST writes are disabled by default. Artifact creation is enabled by default. Both the host and the instance must allow an operation.
+
+**Screenshots work automatically with SN Utils Debug** and an active Pro, Trial or Enterprise license. If the tab has no capture grant, `snu screenshot` can use the debugger when the instance allows automatic capture. No CLI setup or restart is needed. An explicit host opt-out still applies. If you see `E_SCREENSHOT_PERMISSION`, click the SN Utils icon on the target tab and retry.
 
 `snu context` shows these sources separately. **Host** is the standalone daemon/MCP process policy, **Instance** is the setting published by the helper tab for the selected ServiceNow origin, and **Effective** is the combined result. In attached VS Code mode the host column is blank because the current helper's per-instance setting is authoritative; older helpers fall back to VS Code settings.
 
@@ -195,7 +197,7 @@ The easier way is the CLI, which writes the same setting to `~/.sn-scriptsync/se
 
 ```bash
 snu permissions                          # show every gate, its value and where it comes from
-snu permissions set browserDebugger on   # then: snu restart
+snu permissions set createArtifacts off  # then run snu restart
 ```
 
 Gates are `createArtifacts`, `updateRecords`, `deleteRecords`, `backgroundScripts`, `restRequest` and `browserDebugger`. The matching environment variables (`SNU_ALLOW_CREATE_ARTIFACTS`, `SNU_ALLOW_UPDATE_RECORDS`, `SNU_ALLOW_DELETE_RECORDS`, `SNU_ALLOW_BACKGROUND_SCRIPTS`, `SNU_ALLOW_REST_REQUEST`, `SNU_ALLOW_BROWSER_DEBUGGER`) override the file; a bridge started by an MCP client reads that client's `env` block. There is deliberately no MCP tool for this: an agent asks, the user decides.

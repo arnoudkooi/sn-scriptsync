@@ -3259,7 +3259,7 @@ async function startBridgeTransports(): Promise<void> {
 				protocolVersion: 1,
 				hostKind: 'vscode',
 				bridgeId: loadBridgeId(),
-				features: { sessionRefresh: 1 },
+				features: { sessionRefresh: 1, deployApprovals: 1 },
 			}));
 		} catch { /* the helper reconnects and gets another hello */ }
 
@@ -3269,6 +3269,7 @@ async function startBridgeTransports(): Promise<void> {
 			tier?: 'free' | 'pro' | 'trial' | 'enterprise';
 			licenseResolved?: boolean;
 			capabilities?: Record<string, any>;
+			deployApprovals?: unknown[];
 			extensionName?: string;
 			extensionVersion?: string;
 		} | undefined;
@@ -3289,7 +3290,7 @@ async function startBridgeTransports(): Promise<void> {
 			} else if (helperBuildInfo?.debuggerAvailable) {
 				message = helperBuildInfo.licenseResolved
 					? `<span class="promo-star">★</span> <b class="promo-accent">SN Utils Debug recognized.</b> Activate Pro or start a free trial to unlock full-page capture, console, network and dialogs. <a href="https://snutils.com/trial?utm_source=scriptsync&amp;utm_medium=referral&amp;utm_campaign=browser_debugger&amp;utm_content=debug_edition_connected" target="_blank" class="promo-link">Start free trial →</a>`
-					: `<span class="promo-star">★</span> <b class="promo-accent">SN Utils Debug recognized.</b> Confirm Pro, Trial or Enterprise in the extension popup, then enable the browser debugger in ScriptSync.`;
+					: `<span class="promo-star">★</span> <b class="promo-accent">SN Utils Debug recognized.</b> Confirm Pro, Trial or Enterprise in the extension popup.`;
 			}
 			// Regular builds get no promo row here: the debugger pointer only
 			// appears contextually when an agent actually needs it (cdp.ts).
@@ -3357,6 +3358,11 @@ async function startBridgeTransports(): Promise<void> {
 					} else {
 						sendCapabilityMessage();
 					}
+					return;
+				}
+				if (messageJson?.action === 'helperDeployApprovals') {
+					helperBuildInfo = { ...helperBuildInfo, deployApprovals: Array.isArray(messageJson.approvals) ? messageJson.approvals : [] };
+					connectedHelperInfo = { ...helperBuildInfo };
 					return;
 				}
                 if (messageJson?.action === 'helperUsageInfo') {

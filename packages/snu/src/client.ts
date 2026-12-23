@@ -125,7 +125,7 @@ export function resolveContextSecurity(
       instanceGateProtocol &&
       instance === 'approve' &&
       reviewCapable &&
-      (key === 'backgroundScripts' || key === 'deleteRecords')
+      (key === 'backgroundScripts' || key === 'deleteRecords' || key === 'browserDebugger')
     ) {
       result = 'approval_required';
     } else if (host === true || (instanceGateProtocol && (instance === 'auto' || instance === 'approve' || instance === 'on'))) {
@@ -689,6 +689,9 @@ export class ScriptSyncClient {
         : conn.helper || null,
       gates: capabilities?.gates || null,
       instanceGates: capabilities?.instanceGates || null,
+      // Repeat updates the user allowed in the helper tab. An sdk_deploy that
+      // matches none of these waits for the user to confirm it there.
+      deployApprovals: Array.isArray(capabilities?.deployApprovals) ? capabilities.deployApprovals : [],
       // Usage Data setting as the helper reports it; unknown without one.
       usage: capabilities?.usage || { collection: 'unknown', sharingPreference: 'unknown' },
       // Things the user should know about the bridge itself, such as a

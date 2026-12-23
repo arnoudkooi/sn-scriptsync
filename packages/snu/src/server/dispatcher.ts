@@ -8,12 +8,12 @@ import { StandaloneWsBridge } from './wsBridge.js';
 import { defaultPendingRegistry, PendingRegistry } from './pendingRegistry.js';
 import { AgentRequest, AgentResponse } from '../types.js';
 import { getCommandPolicy, SecurityGates } from './policy.js';
-import { resolveStandaloneConfig, StandaloneConfig, GATE_DEFINITIONS } from './config.js';
+import { resolveStandaloneConfig, ResolveConfigOptions, StandaloneConfig, GATE_DEFINITIONS } from './config.js';
 import { computePayloadHash } from './canonical.js';
 import { AGENT_API_VERSION } from '../types.js';
 import { resolveCreateScope, ScopeResolution, ScopeRow } from './scopeResolver.js';
 import { resolveNowSdkProjectRoot } from '../nowsdk/NowSdkProject.js';
-import { DEPLOY_TIMEOUT_MS, buildDeployMessage } from '../nowsdk/NowSdkBuild.js';
+import { DEPLOY_TIMEOUT_MS, activeDeployApprovals, buildDeployMessage } from '../nowsdk/NowSdkBuild.js';
 import { NowSdkFlowError, NowSdkTransport, deployFlow, pullFlow } from '../nowsdk/NowSdkFlows.js';
 import { VERSION } from '../version.js';
 import { discover } from './discovery.js';
@@ -24,7 +24,7 @@ import { enrichSchemaColumns, uiMetaColumns } from './schemaColumns.js';
 import { repositoryWriteWarning } from './workspaceCheck.js';
 import { resolveAttachment } from './attachmentInput.js';
 import { checkDownloadTarget, DownloadRequest, resolveDownloadTarget, saveDownloadedAttachment, validateDownloadParams } from './attachmentOutput.js';
-import { retryAfterTokenRefresh, scriptResult } from './backgroundScript.js';
+import { retryAfterTokenRefresh, scriptFailure, scriptResult } from './backgroundScript.js';
 import { Columns, columnsFromMeta, createSchemaCache, parentFromDbObject, queryValidationError, validateQuery } from './queryValidation.js';
 import { parseFieldValues } from '../fieldInput.js';
 import { analyzeArtifactType, currentFingerprint, profileFileName, profileStillFresh, validateProfileParams, ProfileIO } from './artifactProfile.js';
@@ -65,10 +65,9 @@ const REST_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 
 function scriptOutputOf(response: any): string {
-  if (!response || response.success === false) {
-    throw Object.assign(new Error(response?.error || 'Background script failed'), { code: response?.code || 'E_COMMAND_FAILED', details: response?.details });
-  }
-  return String(response.output ?? '');
+  const failure = scriptFailure(response);
+  if (failure) throw Object.assign(new Error(failure.message), { code: failure.code || 'E_COMMAND_FAILED', details: failure.details });
+  return String(response.output);
 }
 
 /** A Table API sys_id, whether the row came back raw or as { value, link }. */
@@ -258,6 +257,7 @@ export interface StandaloneDispatcherOptions {
   wsBridge: StandaloneWsBridge;
   pending?: PendingRegistry;
   cliFlags?: Partial<SecurityGates & { reviewHighRisk?: boolean }>;
+  configOptions?: ResolveConfigOptions;
 }
 
 export class StandaloneDispatcher {
@@ -276,7 +276,7 @@ export class StandaloneDispatcher {
     this.cwd = opts.cwd || process.cwd();
     this.ws = opts.wsBridge;
     this.pending = opts.pending || defaultPendingRegistry;
-    this.config = resolveStandaloneConfig(opts.cliFlags);
+    this.config = resolveStandaloneConfig(opts.cliFlags, opts.configOptions);
   }
 
   getWorkspaceRoot(): string {
@@ -971,40 +971,27 @@ export class StandaloneDispatcher {
     this.requestIdToCorrelationId.delete(requestId);
   }
 
-  // Why the tab could not be captured and what would let the next attempt
-  // succeed. Composed here rather than relayed: the helper's own text points
-  // at capture_full_page, which the standalone bridge does not offer, and the
-  // helper cannot know this host's Browser Debugger permission.
-  private screenshotPermissionMessage(): string {
-    const cdp = this.ws.getHelperState().cdp;
-    const gateOn = this.config.gates.browserDebugger === true;
-    const parts = [
-      'The browser could not capture the tab: the SN Utils extension icon has not been clicked on it yet (the one-time activeTab grant). Ask the user to click the SN Utils icon on that tab, then retry.',
-    ];
-    if (cdp.available && !gateOn) {
-      parts.push(
-        'The connected SN Utils is the Debug edition with Pro, so a capture can go through the Chrome debugger without that click once the Browser Debugger permission is on for snu: ' +
-        'the user runs `snu permissions set browserDebugger on` (or sets SNU_ALLOW_BROWSER_DEBUGGER=1 in the MCP server\'s env block), then `snu restart`. ' +
-        'This is the user\'s decision to make: ask them rather than routing around it.'
-      );
-    } else if (cdp.available && gateOn) {
-      parts.push('The Browser Debugger permission is on but the debugger capture did not succeed, usually because DevTools is open on that tab; close it and retry.');
-    } else if (cdp.reason === 'E_PRO_REQUIRED') {
-      parts.push('The connected SN Utils Debug edition could capture through the Chrome debugger with an active Pro, Trial or Enterprise license.');
-    }
-    return parts.join(' ');
+  // The helper can connect, switch builds or change license after startup.
+  // Keep the host default live and publish the same decision we enforce.
+  private get hostGates(): SecurityGates {
+    const gates = this.config.gates;
+    if (gates.browserDebugger !== 'auto') return gates;
+    return { ...gates, browserDebugger: this.ws.getHelperState().cdp.available === true };
   }
 
-  // Screenshot round trip, mirroring the VS Code host: the helper answers a
-  // takeScreenshot with base64 PNG data and this side writes the file under
-  // <workspace>/screenshots. allowDebugger carries the user's browserDebugger
-  // gate so a tab without an activeTab grant can be captured through the
-  // Chrome debugger (Debug edition + Pro; the helper re-checks both). Without
-  // it, or when the debugger path is not available, the helper asks for the
-  // extension-icon click and this side retries once after a pause.
+  private allowScreenshotDebugger(origin: string, approved: boolean): boolean {
+    const helper = this.ws.getHelperState();
+    if (!origin || helper.cdp.available !== true || this.hostGates.browserDebugger !== true) return false;
+    if (helper.capabilities.instanceSecurityGates !== 1) return true;
+    const mode = this.ws.getInstanceGate(origin, 'browserDebugger');
+    // A normal screenshot has no review. Only an explicitly reviewed CDP
+    // request can use an 'approve' grant.
+    return mode === 'auto' || mode === true || (mode === 'approve' && approved);
+  }
+
   // NOW SDK (Fluent) deploy and pull, the same steps as the VS Code bridge
   // (nowsdk/NowSdkFlows.ts); this only supplies the transport to the helper
-  // tab. A deploy is always confirmed by the user in the helper tab's modal.
+  // tab. The user approves a deploy there: per deploy, or for repeat updates.
   private async runNowSdk(req: AgentRequest, inst: { name: string; settings: any }, correlationId: string): Promise<Record<string, any>> {
     const helper = this.ws.getHelperState();
     if (helper.capabilities?.sdkDeploy !== 1) {
@@ -1040,10 +1027,10 @@ export class StandaloneDispatcher {
         if (!result?.success) throw Object.assign(new Error(result?.error || 'Download failed'), { code: result?.code || 'E_COMMAND_FAILED' });
         return Buffer.from(String(result.packageBase64 || ''), 'base64');
       },
-      deploy: async (pkg) => {
+      deploy: async (pkg, check) => {
         const id = `${correlationId}_deploy_${++seq}`;
         const pending = this.pending.register({ id, command: req.command, timeoutMs: DEPLOY_TIMEOUT_MS });
-        this.ws.sendToBrowser(buildDeployMessage(id, pkg, instance, 'agent'));
+        this.ws.sendToBrowser(buildDeployMessage(id, pkg, instance, 'agent', check));
         return pending;
       },
     };
@@ -1057,7 +1044,7 @@ export class StandaloneDispatcher {
     }
   }
 
-  private async captureScreenshot(req: AgentRequest, correlationId: string): Promise<Record<string, any>> {
+  private async captureScreenshot(req: AgentRequest, correlationId: string, origin: string, approved: boolean): Promise<Record<string, any>> {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     let fileName = typeof req.params?.fileName === 'string' && req.params.fileName.trim()
       ? req.params.fileName.trim()
@@ -1076,7 +1063,8 @@ export class StandaloneDispatcher {
         focus: req.params?.focus === true,
         fileName,
         savePath,
-        allowDebugger: this.config.gates.browserDebugger === true,
+        allowDebugger: this.allowScreenshotDebugger(origin, approved),
+        debuggerOrigin: origin,
         appName: 'SN Utils CLI',
       });
       try {
@@ -1110,13 +1098,15 @@ export class StandaloneDispatcher {
     }
     if (res?.code === 'E_SCREENSHOT_PERMISSION') {
       const cdp = this.ws.getHelperState().cdp;
-      throw Object.assign(new Error(this.screenshotPermissionMessage()), {
+      const allowed = this.allowScreenshotDebugger(origin, approved);
+      const hint = allowed ? ' If DevTools is open on that tab, close it before retrying.' : '';
+      throw Object.assign(new Error('Ask the user to click the SN Utils icon on the target tab, then retry the screenshot.' + hint), {
         code: 'E_SCREENSHOT_PERMISSION',
         details: {
           tabId: res.tabId,
           tabUrl: res.tabUrl,
           cdpFallbackAvailable: cdp.available || res.cdpFallbackAvailable === true,
-          browserDebuggerGate: this.config.gates.browserDebugger === true ? 'on' : 'off',
+          browserDebuggerGate: allowed ? 'on' : 'off',
           cdp,
         },
       });
@@ -1168,7 +1158,7 @@ export class StandaloneDispatcher {
       if (req.command === 'get_discovery') {
         const result = await discover({
           commands: STANDALONE_COMMANDS,
-          hostGates: this.config.gates,
+          hostGates: this.hostGates,
           policyCapabilities: this.ws.getHelperState().capabilities,
           instanceGate: (origin, gate) => this.ws.getInstanceGate(origin, gate),
           reviewWrites: false, reviewHighRisk: this.config.reviewHighRisk,
@@ -1430,8 +1420,11 @@ export class StandaloneDispatcher {
             tier: state.tier,
             proFeatures: state.proFeatures,
             cdp: state.cdp,
-            gates: this.config.gates,
+            gates: this.hostGates,
+            // While disconnected, automatic and explicitly off both resolve to false.
+            browserDebuggerAuto: this.config.gates.browserDebugger === 'auto',
             instanceGates: instanceGatesRecord,
+            deployApprovals: activeDeployApprovals(state.deployApprovals),
             capabilities: publicCapabilities(state.capabilities),
             usage: this.ws.hasBrowserClient() ? usageStatus(state.capabilities) : usageStatus(undefined),
           },
@@ -1454,8 +1447,13 @@ export class StandaloneDispatcher {
 
       // 2. Authoritative Security Gate Evaluation (Deny-Wins)
       for (const gateName of policy.gates) {
+        const helperState = this.ws.getHelperState();
         // A. Check Host Gate (Fail-closed standalone authority)
-        if (!this.config.gates[gateName]) {
+        if (gateName === 'browserDebugger' && helperState.cdp.available !== true) {
+          const code = helperState.cdp.reason || 'E_CDP_UNAVAILABLE';
+          throw Object.assign(new Error('Browser debugging requires SN Utils Debug with an active Pro, Trial or Enterprise license.'), { code });
+        }
+        if (!this.hostGates[gateName]) {
           const label = GATE_LABELS[gateName] || gateName;
           const envVar = GATE_ENV_VARS[gateName];
           throw Object.assign(
@@ -1469,7 +1467,6 @@ export class StandaloneDispatcher {
         }
 
         // B. Check Helper Instance Gate (if instanceSecurityGates capability is present)
-        const helperState = this.ws.getHelperState();
         if (helperState.capabilities?.instanceSecurityGates && instanceOrigin) {
           const helperGateMode = this.ws.getInstanceGate(instanceUrl, gateName);
           if (helperGateMode === 'off' || helperGateMode === false) {
@@ -1581,7 +1578,7 @@ export class StandaloneDispatcher {
           return {
             id: req.id, command: req.command, status: 'success', timestamp: Date.now(),
             // A reviewed background script ran in the helper tab; same shape as a direct run.
-            result: req.command === 'run_background_script' ? scriptResult(res.output)
+            result: req.command === 'run_background_script' ? scriptResult(scriptOutputOf(res))
               : res.output !== undefined ? { output: res.output } : res.data || res.result || { success: true },
           };
         }).catch((err): AgentResponse => ({
@@ -2585,7 +2582,7 @@ export class StandaloneDispatcher {
       }
 
       if (req.command === 'take_screenshot') {
-        const result = await this.captureScreenshot(req, correlationId);
+        const result = await this.captureScreenshot(req, correlationId, instanceOrigin, approved);
         return { id: req.id, command: req.command, status: 'success', timestamp: Date.now(), result };
       }
 

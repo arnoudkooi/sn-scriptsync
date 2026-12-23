@@ -17,6 +17,8 @@ export interface HelperState {
   sessionEpoch: string;
   instanceGates: Map<string, InstanceGateSnapshot>;
   liveInstances: Map<string, LiveInstance>;
+  /** Repeat-update approvals as the helper last reported them (activeDeployApprovals filters them). */
+  deployApprovals?: unknown[];
 }
 
 export interface LiveInstance {
@@ -126,6 +128,7 @@ export class StandaloneWsBridge {
                   commandReview: 1,
                   rejectionFeedback: 1,
                   instanceSecurityGates: 1,
+                  deployApprovals: 1,
                 },
               })
             );
@@ -236,6 +239,11 @@ export class StandaloneWsBridge {
           protocolVersion: msg.capabilities.protocolVersion || 1,
         };
       }
+      return;
+    }
+
+    if (msg.action === 'helperDeployApprovals') {
+      this.state.deployApprovals = Array.isArray(msg.approvals) ? msg.approvals : [];
       return;
     }
 

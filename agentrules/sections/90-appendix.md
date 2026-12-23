@@ -90,9 +90,7 @@ Follow the core Workflow: explicitly write the authorized changes and inspect th
 
 ### 📸 Screenshot Permission Required
 
-**First-time screenshots require user action:**
-
-When taking the first screenshot in a session, the user must click the SN Utils extension icon on the target browser tab to grant permission.
+The browser tries the tab grant and any permitted debugger fallback automatically. Ask for a click only if it returns `E_SCREENSHOT_PERMISSION`.
 
 **AI Agent workflow:**
 1. Call `take_screenshot` command

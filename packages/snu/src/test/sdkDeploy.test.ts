@@ -97,3 +97,39 @@ test('sdk_deploy: an old helper and a path outside the workspace are refused wit
   });
   assert.strictEqual(deploys, 0);
 });
+
+test('sdk_deploy: the standalone host says what it checked and shows the approvals the helper reports', async () => {
+  const seen: any[] = [];
+  const pending = new PendingRegistry();
+  const wsBridge = new StandaloneWsBridge(0, pending);
+  const port = await wsBridge.start();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  try {
+    const hello: any = await new Promise((resolve) => ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.action === 'hostHello') resolve(msg);
+    }));
+    assert.strictEqual(hello.features.deployApprovals, 1);
+    const dispatcher = new StandaloneDispatcher({ cwd: os.tmpdir(), wsBridge, pending, cliFlags: {} } as any);
+    const approval = { instanceOrigin: 'https://dev123.service-now.com', scope: 'x_1849902_flspk', version: '0.0.1', initiatedBy: 'agent', expiresAt: Date.now() + 60_000 };
+    const read = async () => ((await dispatcher.dispatch({ id: 'c', command: 'get_capabilities', params: {} })) as any).result.deployApprovals;
+    ws.send(JSON.stringify({ action: 'helperDeployApprovals', approvals: [approval, { ...approval, expiresAt: 1 }] }));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepStrictEqual(await read(), [approval]);
+    ws.send(JSON.stringify({ action: 'helperDeployApprovals', approvals: [] }));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepStrictEqual(await read(), []);
+  } finally {
+    ws.close();
+    await wsBridge.close();
+  }
+  await withBridge({ sdkDeploy: 1 }, (request, reply) => {
+    seen.push(request.deployCheck);
+    reply({ success: true, approval: { mode: 'manual', repeatUntil: null } });
+  }, async (dispatcher) => {
+    const result: any = (await dispatcher.dispatch({ id: 'd7', command: 'sdk_deploy', instance: 'dev123', params: { force: true } })).result;
+    assert.deepStrictEqual(result.approval, { mode: 'manual', repeatUntil: null });
+  });
+  assert.strictEqual(seen[0].forced, true);
+  assert.strictEqual(seen[0].instanceChecked, false);
+});

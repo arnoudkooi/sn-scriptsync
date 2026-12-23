@@ -146,5 +146,26 @@ export const NOT_STARTED_VECTORS: NotStartedVector[] = [
 	{ name: 'timeout', reply: { success: false, code: 'E_TIMEOUT' }, notStarted: false, retry: false },
 	{ name: 'output that merely contains the words', reply: { success: true, output: '*** Script: user not authorized for x' }, notStarted: false, retry: false },
 	{ name: 'an explicit notStarted: false wins over the code', reply: { success: false, code: 'E_UNAUTHORIZED', details: { notStarted: false } }, notStarted: false, retry: false },
+	{ name: 'older helper mistook printed words for a refusal', reply: { success: false, code: 'E_UNAUTHORIZED', details: { notStarted: true }, error: 'ServiceNow instance returned "[0:00:00.1] Script completed in scope global: script<PRE>*** Script: user not authorized<BR/></PRE>". Running background scripts requires' }, notStarted: false, retry: false },
+	{ name: 'unknown outcome', reply: { success: false, code: 'E_TIMEOUT', details: { outcome: 'unknown', notStarted: false, retrySafe: false } }, notStarted: false, retry: false },
+	{ name: 'HTTP 403 without a stated refusal', reply: { success: false, code: 'E_ACL', details: { outcome: 'unknown', status: 403, notStarted: false } }, notStarted: false, retry: false },
 	{ name: 'no reply', reply: null, notStarted: false, retry: false },
+];
+
+export interface ScriptFailureVector {
+	name: string;
+	reply: any;
+	/** Null when the reply shows the script ran. */
+	code: string | null;
+	outcome?: string;
+}
+
+export const SCRIPT_FAILURE_VECTORS: ScriptFailureVector[] = [
+	{ name: 'a script that prints nothing still ran', reply: { success: true, output: HEADER + '<PRE></PRE><HR/></BODY></HTML>' }, code: null },
+	{ name: 'printed output without the header', reply: { success: true, output: '*** Script: hello' }, code: null },
+	{ name: 'a script printing form markup still ran', reply: { success: true, output: HEADER + '<PRE>*** Script: id="runscript"<BR/></PRE>' }, code: null },
+	{ name: 'blank answer from an older helper (HTTP 403 with no body)', reply: { success: true, output: '' }, code: 'E_TIMEOUT', outcome: 'unknown' },
+	{ name: 'missing output', reply: { success: true }, code: 'E_TIMEOUT', outcome: 'unknown' },
+	{ name: 'login page from an older helper', reply: { success: true, output: '<html><form action="login.do"><input name="user_name"></form></html>' }, code: 'E_TIMEOUT', outcome: 'unknown' },
+	{ name: 'a coded failure keeps its code', reply: { success: false, code: 'E_ACL', error: 'refused', details: { outcome: 'unknown' } }, code: 'E_ACL', outcome: 'unknown' },
 ];

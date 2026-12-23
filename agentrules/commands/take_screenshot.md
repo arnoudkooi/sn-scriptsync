@@ -1,9 +1,9 @@
 ### `take_screenshot` ⚡ (Remote - Async)
-Take a screenshot of a ServiceNow page. The browser picks the best capture path it actually has — no capability juggling needed on your side:
+Take a screenshot of a ServiceNow page. The browser chooses the capture method automatically.
 
-1. **activeTab** (tab already granted): captures directly, as always.
-2. **Chrome debugger**: when the grant is missing and the connected build supports it (Debug edition + Pro + `sn-scriptsync.browserDebugger.enabled`), the browser captures via the debugger instead — no user action, just a brief flash of Chrome's debugger banner. The result carries `"capturedVia": "debugger"`.
-3. **Ask the user**: only when neither path works does `E_SCREENSHOT_PERMISSION` surface — the user must click the SN Utils extension icon on the target tab, and a retry is built in (see below).
+1. If the tab has a capture grant, the browser uses **activeTab**.
+2. With **SN Utils Debug** and Pro, Trial or Enterprise, the debugger can capture an ungranted tab automatically when the instance allows it. Chrome briefly shows its debugger banner. The result includes `"capturedVia": "debugger"`.
+3. If neither method works, the browser asks for a one-time click on the SN Utils icon on the target tab.
 
 **Permission notes (regular build — most users):**
 - **First screenshot**: user must click the SN Utils extension icon on the target tab to grant permission
@@ -72,5 +72,4 @@ The extension auto-retries once (~10s) after a permission error before surfacing
 4. If no matching tab is found, a new tab will be opened
 
 **Handling permission errors:**
-If `E_SCREENSHOT_PERMISSION` surfaces, the debugger route was already tried or isn't available — inform the user they need to click the SN Utils extension icon, then retry the screenshot command. (If the error's details say `cdpFallbackAvailable: true`, the build could do debugger captures but the user hasn't enabled `sn-scriptsync.browserDebugger.enabled` — you can mention that as an alternative.)
-
+If `E_SCREENSHOT_PERMISSION` surfaces, ask the user to click the SN Utils icon on the target tab and retry once. The browser has already checked whether it can use the debugger.

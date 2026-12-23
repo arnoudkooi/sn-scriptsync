@@ -36,6 +36,8 @@ export interface PermissionReport {
 export interface LiveBridgeGates {
   pid: number;
   version?: string;
+  cdpAvailable?: boolean;
+  browserDebuggerAuto?: boolean;
   gates: Partial<Record<keyof SecurityGates, unknown>>;
 }
 
@@ -62,14 +64,14 @@ export function parseOnOff(input: string | undefined): boolean | undefined {
   return parseStrictBool(input);
 }
 
-export function describePermissions(options: { settingsFile?: string; env?: NodeJS.ProcessEnv } = {}): PermissionReport {
+export function describePermissions(options: { settingsFile?: string; env?: NodeJS.ProcessEnv; cdpAvailable?: boolean } = {}): PermissionReport {
   const file = options.settingsFile ?? standaloneSettingsFile();
   const env = options.env ?? process.env;
   const settings = readStandaloneSettings(file);
   const gates: GateStatus[] = GATE_DEFINITIONS.map((def) => {
     const fileValue = typeof settings[def.key] === 'boolean' ? (settings[def.key] as boolean) : undefined;
     const envValue = parseStrictBool(env[def.envVar]);
-    let value = def.defaultValue;
+    let value = def.defaultValue === 'auto' ? options.cdpAvailable === true : def.defaultValue;
     let source: GateSource = 'default';
     if (fileValue !== undefined) { value = fileValue; source = 'file'; }
     if (envValue !== undefined) { value = envValue; source = 'env'; }
@@ -116,14 +118,22 @@ export function unsetPermission(options: { settingsFile?: string; gate: keyof Se
   return { file, gate: options.gate, previous, next: undefined };
 }
 
+function liveMode(live: LiveBridgeGates, gate: keyof SecurityGates): boolean | 'auto' | undefined {
+  const value = live.gates[gate];
+  if (value === undefined) return undefined;
+  if (gate === 'browserDebugger' && live.browserDebuggerAuto) return 'auto';
+  return value === true || value === 'auto' || value === 'approve';
+}
+
 /** Which gates the running bridge has that differ from what the file + env now say. */
 export function staleLiveGates(report: PermissionReport, live: LiveBridgeGates | null | undefined): GateStatus[] {
   if (!live) return [];
   return report.gates.filter((g) => {
-    const liveValue = live.gates[g.gate];
-    if (liveValue === undefined) return false;
-    const liveOn = liveValue === true || liveValue === 'auto' || liveValue === 'approve';
-    return liveOn !== g.value;
+    const mode = liveMode(live, g.gate);
+    if (mode === undefined) return false;
+    // Older bridges report the resolved boolean only.
+    if (g.gate === 'browserDebugger' && g.source === 'default' && live.browserDebuggerAuto !== undefined) return mode !== 'auto';
+    return mode !== g.value;
   });
 }
 
@@ -137,23 +147,28 @@ export function formatPermissions(report: PermissionReport, live?: LiveBridgeGat
   lines.push('');
   const width = Math.max(...report.gates.map((g) => g.label.length));
   for (const g of report.gates) {
-    const state = g.value ? `${C.green}on ${C.reset}` : `${C.yellow}off${C.reset}`;
+    const automatic = g.source === 'default' && gateDefinition(g.gate).defaultValue === 'auto';
+    const state = automatic ? 'auto' : g.value ? `${C.green}on  ${C.reset}` : `${C.yellow}off ${C.reset}`;
     const source = g.source === 'env' ? `${g.envVar}` : g.source;
-    lines.push(`  ${g.label.padEnd(width)}  ${state}  ${C.gray}${source.padEnd(10)} ${g.gate}${C.reset}`);
+    lines.push(`  ${g.label.padEnd(width)}  ${state}  ${C.gray}${source.padEnd(10)} ${g.gate}${automatic ? ' (SN Utils Debug with Pro, Trial or Enterprise)' : ''}${C.reset}`);
   }
   const stale = staleLiveGates(report, live);
   if (live) {
     const who = `bridge PID ${live.pid}${live.version ? `, @snutils/snu ${live.version}` : ''}`;
     if (stale.length) {
       lines.push('');
-      lines.push(`  ${C.yellow}The running ${who} still has ${stale.map((g) => `${g.label} ${g.value ? 'off' : 'on'}`).join(', ')}.${C.reset} Run ${C.bold}snu restart${C.reset} to apply.`);
+      const differences = stale.map(g => {
+        const mode = liveMode(live, g.gate);
+        return `${g.label} ${mode === 'auto' ? 'auto' : mode ? 'on' : 'off'}`;
+      });
+      lines.push(`  ${C.yellow}The running ${who} still has ${differences.join(', ')}.${C.reset} Run ${C.bold}snu restart${C.reset} to apply.`);
     } else {
       lines.push('');
       lines.push(`  ${C.gray}The running ${who} matches.${C.reset}`);
     }
   }
   lines.push('');
-  lines.push(`${C.dim}Change one:  snu permissions set browserDebugger on${C.reset}`);
+  lines.push(`${C.dim}Use snu permissions set <gate> on|off or snu permissions unset <gate> to restore the default.${C.reset}`);
   lines.push(`${C.dim}Environment: SNU_ALLOW_* variables override the file. A bridge started by an MCP client uses that client's env block, not this shell's.${C.reset}`);
   lines.push('');
   return lines.join('\n');

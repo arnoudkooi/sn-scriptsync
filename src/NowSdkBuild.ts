@@ -8,6 +8,7 @@
 // two drift.
 
 import * as cp from 'child_process';
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -47,6 +48,10 @@ export interface DeployOutcome {
 	statusMessage?: string;
 	trackerUrl?: string;
 	rollbackUrl?: string;
+	/** The outcome is unknown: the install may still finish. */
+	uncertain?: boolean;
+	/** How the deploy was approved, and until when repeat updates go through without asking. */
+	approval?: { mode: 'manual' | 'auto'; repeatUntil: string | null };
 	flowActivation?: { ok: boolean; total?: number; succeeded?: number; failed?: number; error?: string } | null;
 	durationMs?: number;
 }
@@ -120,12 +125,46 @@ export async function buildNowSdkPackage(root: string, onOutput?: (text: string)
 	return { project, zipPath, sizeBytes: zip.length, packageBase64: zip.toString('base64'), flows, actions };
 }
 
+/** What the host checked before a deploy; the helper tab asks the user again without it. */
+export interface DeployCheck {
+	/** Changes on the instance may be overwritten, or the check was skipped on purpose. */
+	forced: boolean;
+	/** The instance's version was compared and nothing would be overwritten. */
+	instanceChecked: boolean;
+}
+
+/** A repeat-update approval the user gave in the helper tab, as it reports it. */
+export interface DeployApproval {
+	instanceOrigin: string;
+	scope: string;
+	version: string;
+	initiatedBy: 'editor' | 'agent';
+	expiresAt: number;
+}
+
+/** The well-formed approvals that have not expired. Status only: the helper tab decides. */
+export function activeDeployApprovals(list: unknown, now = Date.now()): DeployApproval[] {
+	if (!Array.isArray(list)) return [];
+	return list
+		.filter((a) => a && typeof a.instanceOrigin === 'string' && typeof a.scope === 'string' && typeof a.version === 'string'
+			&& (a.initiatedBy === 'editor' || a.initiatedBy === 'agent') && Number.isFinite(a.expiresAt) && a.expiresAt > now)
+		.slice(0, 50)
+		.map(({ instanceOrigin, scope, version, initiatedBy, expiresAt }) => ({ instanceOrigin, scope, version, initiatedBy, expiresAt }));
+}
+
+/** Identifies a project folder without sending its path. */
+function projectId(root: string): string {
+	let real = path.resolve(root);
+	try { real = fs.realpathSync(real); } catch { /* keep the resolved path */ }
+	return crypto.createHash('sha256').update(real).digest('hex');
+}
+
 /**
  * The `deployAppPackage` message for the helper tab. `initiatedBy` tells the
  * tab whether a person started the deploy in the editor or an agent did; only
  * editor deploys go through while agents are paused.
  */
-export function buildDeployMessage(requestId: string, pkg: NowSdkPackage, instance: DeployInstance, initiatedBy: 'editor' | 'agent'): any {
+export function buildDeployMessage(requestId: string, pkg: NowSdkPackage, instance: DeployInstance, initiatedBy: 'editor' | 'agent', check: DeployCheck): any {
 	return {
 		action: 'deployAppPackage',
 		agentRequestId: requestId,
@@ -137,6 +176,7 @@ export function buildDeployMessage(requestId: string, pkg: NowSdkPackage, instan
 		packageBase64: pkg.packageBase64,
 		flows: pkg.flows,
 		actions: pkg.actions,
+		deployCheck: { project: projectId(pkg.project.root), forced: check.forced, instanceChecked: check.instanceChecked },
 	};
 }
 
@@ -148,6 +188,11 @@ export function summarizeDeployResult(result: any): DeployOutcome {
 	const outcome: DeployOutcome = { success: installed && !partial, installed, partial, flowActivation };
 	for (const key of ['code', 'error', 'reason', 'statusMessage', 'trackerUrl', 'rollbackUrl'] as const) {
 		if (typeof result?.[key] === 'string' && result[key]) outcome[key] = result[key];
+	}
+	if (!installed && result?.uncertain === true) outcome.uncertain = true;
+	const approval = result?.approval;
+	if (approval?.mode === 'manual' || approval?.mode === 'auto') {
+		outcome.approval = { mode: approval.mode, repeatUntil: typeof approval.repeatUntil === 'string' ? approval.repeatUntil : null };
 	}
 	if (typeof result?.durationMs === 'number') outcome.durationMs = result.durationMs;
 	if (!installed && !outcome.error) outcome.error = 'Install failed';

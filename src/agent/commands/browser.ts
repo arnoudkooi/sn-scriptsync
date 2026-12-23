@@ -4,7 +4,7 @@ import { assertPathUnderRoot, getWorkspaceRoot, safeJoinUnderRoot } from '../../
 import { CommandHandler, AgentContext } from '../types';
 import { resolveAttachment } from '../attachmentInput';
 import { AgentError, inferCodeFromMessage } from '../errors';
-import { mustGetInstanceSettings, readBackRecord, restRequest, getSetting } from './_shared';
+import { mustGetInstanceSettings, readBackRecord, restRequest, getSetting, hasBrowserDebugger } from './_shared';
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -234,6 +234,15 @@ const refresh_preview: CommandHandler = {
 	},
 };
 
+// Recheck on retries. An ordinary screenshot never counts as an approval.
+function allowScreenshotDebugger(ctx: AgentContext): boolean {
+	const helper = ctx.getHelperBuildInfo();
+	if (!ctx.instanceOrigin || !hasBrowserDebugger(helper) || getSetting('browserDebugger.enabled', true) !== true) return false;
+	if (helper?.capabilities?.instanceSecurityGates !== 1) return true;
+	const mode = ctx.getInstanceGates?.(ctx.instanceOrigin)?.browserDebugger;
+	return mode === 'auto' || (mode === 'approve' && ctx.debuggerApproved === true);
+}
+
 /** One round-trip of takeScreenshot. Throws structured errors, never writes. */
 async function requestCapture(ctx: AgentContext, opts: { url?: string; tabId?: any; fileName: string; savePath: string; exactUrl?: boolean; focus?: boolean }) {
 	const correlationId = `agent_${ctx.request.id}_${Date.now()}`;
@@ -249,11 +258,8 @@ async function requestCapture(ctx: AgentContext, opts: { url?: string; tabId?: a
 		focus: opts.focus === true,
 		fileName: opts.fileName,
 		savePath: opts.savePath,
-		// The user's browserDebugger.enabled opt-in. When true, the browser may
-		// route a permission-blocked capture through the Chrome debugger instead
-		// of surfacing E_SCREENSHOT_PERMISSION (it still verifies adapter + Pro
-		// on its side). Old helper builds simply ignore the flag.
-		allowDebugger: getSetting('browserDebugger.enabled', false),
+		allowDebugger: allowScreenshotDebugger(ctx),
+		debuggerOrigin: ctx.instanceOrigin,
 	});
 	ctx.log(`Agent API: Sent screenshot request for ${opts.url || `tabId:${opts.tabId}`}`);
 	const response = await pending;
@@ -277,8 +283,8 @@ async function requestCapture(ctx: AgentContext, opts: { url?: string; tabId?: a
 /**
  * Shared screenshot capture: round-trips takeScreenshot and writes the PNG.
  * The browser picks the best capture path it actually has: activeTab when the
- * tab is granted, else the Chrome debugger (only when the browserDebugger
- * opt-in is on and its build/license support it — result carries
+ * tab is granted, else the Chrome debugger (when the build, license
+ * and instance permissions allow it, the result carries
  * capturedVia: "debugger"). Only when neither works does
  * E_SCREENSHOT_PERMISSION surface; we then retry ONCE after a pause long
  * enough for the user to actually click the extension icon and grant activeTab.

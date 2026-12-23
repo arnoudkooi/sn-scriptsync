@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CommandHandler, AgentContext } from '../types';
 import { AgentError, inferCodeFromMessage } from '../errors';
-import { getSetting } from './_shared';
 import { assertPathUnderRoot, safeJoinUnderRoot } from '../../workspaceRoot';
 import { CaptureFile, prepareCaptureFile, writeCaptureFile } from '../captureOutput';
 
@@ -13,10 +12,8 @@ import { CaptureFile, prepareCaptureFile, writeCaptureFile } from '../captureOut
 // content scripts, unlocking what content scripts CANNOT do: network capture,
 // console capture, full-page/element screenshots, and native dialog handling.
 //
-// Debugger use is opt-in via the `browserDebugger` gate in policy.ts, enforced
-// centrally by the dispatcher: a v8 helper grants it per instance in the
-// helper tab, older builds fall back to the sn-scriptsync.browserDebugger.enabled
-// VS Code setting (default off). Commands that start or expand a session are
+// The dispatcher checks the per-instance browserDebugger grant. Older helpers
+// use the VS Code setting as an optional opt-out. Session starts and changes are
 // gated; stop/clear/detach stay free. On the browser side the adapter is also
 // stripped from the SN Utils Community build (`E_CDP_UNAVAILABLE`) and Pro-gated
 // (`E_PRO_REQUIRED`). Attaching the debugger shows Chrome's unavoidable yellow

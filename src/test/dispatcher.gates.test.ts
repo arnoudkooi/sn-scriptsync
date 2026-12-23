@@ -20,6 +20,8 @@ const INSTANCE = 'gateinst';
 interface RuntimeOptions {
 	gates?: Record<string, any> | null;
 	capabilities?: Record<string, any>;
+	debuggerAvailable?: boolean;
+	proFeatures?: boolean;
 	reviewWrites?: boolean;
 	staged?: any[];
 }
@@ -38,6 +40,8 @@ function useRuntime(options: RuntimeOptions = {}) {
 			return { staged: true, reviewId: 'rev_test', message: 'held' };
 		},
 		getHelperBuildInfo: () => ({
+			debuggerAvailable: options.debuggerAvailable,
+			proFeatures: options.proFeatures,
 			capabilities: options.capabilities ?? { instanceSecurityGates: 1, commandReview: 1 },
 		}),
 		getInstanceGates: () => options.gates ?? null,
@@ -73,6 +77,56 @@ async function respondTo(action: string, response: any, predicate: (m: any) => b
 
 test.afterEach(() => { harness.sent.length = 0; });
 test.after(() => harness.cleanup());
+
+const debug = { debuggerAvailable: true, proFeatures: true };
+
+test('screenshots use Debug automatically only on licensed builds and permitted instances', async () => {
+	for (const [options, expected] of [
+		[{ ...debug, gates: { ...ALL_OFF, browserDebugger: 'auto' } }, true],
+		[{ ...debug, gates: ALL_OFF }, false],
+		[{ ...debug, gates: { ...ALL_OFF, browserDebugger: 'approve' } }, false],
+		[{ ...debug }, false],
+		[{ ...debug, capabilities: {} }, true],
+		[{ ...debug, capabilities: {}, proFeatures: false }, false],
+		[{ ...debug, capabilities: {}, debuggerAvailable: false }, false],
+	] as const) {
+		useRuntime(options);
+		const result = dispatchAgentCommand(request('take_screenshot', { tabId: 7, exactUrl: true, allowDebugger: true }));
+		await respondTo('takeScreenshot', { imageData: 'AQ==' });
+		assert.strictEqual((await result).status, 'success');
+		const shot = harness.sent.find(m => m.action === 'takeScreenshot')!;
+		assert.strictEqual(shot.allowDebugger, expected);
+		assert.strictEqual(shot.debuggerOrigin, 'https://gateinst.service-now.com');
+		harness.sent.length = 0;
+	}
+});
+
+test('a legacy Debug helper needs no VS Code opt-in and still respects explicit off', async () => {
+	useRuntime({ ...debug, capabilities: {} });
+	const result = dispatchAgentCommand(request('start_console_capture'));
+	await respondTo('agentCdpStartConsoleCapture', { success: true, tabId: 7 });
+	assert.strictEqual((await result).status, 'success');
+	vscodeStub.configValues['browserDebugger.enabled'] = false;
+	try {
+		assert.strictEqual((await dispatchAgentCommand(request('start_console_capture'))).code, 'E_DISABLED');
+		const shot = dispatchAgentCommand(request('take_screenshot', { tabId: 7 }));
+		await respondTo('takeScreenshot', { imageData: 'AQ==' });
+		assert.strictEqual((await shot).status, 'success');
+		assert.strictEqual(harness.sent.find(m => m.action === 'takeScreenshot')?.allowDebugger, false);
+	} finally {
+		delete vscodeStub.configValues['browserDebugger.enabled'];
+	}
+});
+
+test('only an approved CDP screenshot can use an instance that requires review', async () => {
+	useRuntime({ ...debug, gates: { ...ALL_OFF, browserDebugger: 'approve' } });
+	const result = dispatchAgentCommand(request('take_screenshot', { tabId: 7, cdp: true, awaitReview: true }));
+	assert.ok(!harness.sent.some(m => m.action === 'takeScreenshot'));
+	await respondTo('reviewRequest', { success: true, approvedNotExecuted: true });
+	await respondTo('takeScreenshot', { imageData: 'AQ==' });
+	assert.strictEqual((await result).status, 'success');
+	assert.strictEqual(harness.sent.find(m => m.action === 'takeScreenshot')?.allowDebugger, true);
+});
 
 // ---------------------------------------------------------------------------
 // Issue #158: updating an existing record was ungated — update_record carried

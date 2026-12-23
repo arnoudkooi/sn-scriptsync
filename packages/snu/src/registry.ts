@@ -693,7 +693,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'snu_take_screenshot',
     agentCommand: 'take_screenshot',
     description:
-      'Capture a screenshot of a ServiceNow page tab and save it under screenshots/ in the workspace. Uses the tab\'s one-time grant (the user clicks the SN Utils icon on that tab once, E_SCREENSHOT_PERMISSION until then). With the Browser Debugger permission on for snu (the user runs `snu permissions set browserDebugger on`) and the SN Utils Debug edition with Pro, it captures through the Chrome debugger with no click.',
+      'Save a ServiceNow tab screenshot under screenshots/. SN Utils Debug with Pro, Trial or Enterprise automatically uses the debugger if the tab lacks a capture grant and instance permissions allow it. On E_SCREENSHOT_PERMISSION, ask the user to click the SN Utils icon on that tab and retry.',
     cliCommand: 'screenshot',
     cliUsage: 'snu screenshot [--url <u>] [--tab <id>] [--file <name>] [--exact] [--focus] [--instance <i>] [--json]',
     cliOptions: {
@@ -902,7 +902,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'snu_sdk_deploy',
     agentCommand: 'sdk_deploy',
     description:
-      'Build, pack and install a ServiceNow SDK (NOW SDK / Fluent) app on the instance with the browser session, without a separate SDK login. The user confirms the install in the SN Utils helper tab, so the call waits for them (up to 15 minutes). Stops with E_INSTANCE_CHANGED when the app changed on the instance since the last deploy or pull: ask the user whether to pull first (snu_sdk_pull) or overwrite (force: true). E_CONFIRM_REQUIRED means that check could not run: retry, or ask the user before force: true, which deploys without it. Returns installed, partial (installed but some flows did not activate), the rollback link and the flow activation result. Uses the instance the app was last deployed to or pulled from when none is given. Requires SN Utils Pro or Trial and the createArtifacts permission.',
+      'Build, pack and install a ServiceNow SDK (NOW SDK / Fluent) app on the instance with the browser session, without a separate SDK login. The user confirms the install in the SN Utils helper tab, so the call waits for them (up to 15 minutes), unless they allowed repeat updates of this app there (deployApprovals in snu_get_context, approval in the result). Only the user can grant that. Stops with E_INSTANCE_CHANGED when the app changed on the instance since the last deploy or pull: ask the user whether to pull first (snu_sdk_pull) or overwrite (force: true). E_CONFIRM_REQUIRED means that check could not run: retry, or ask the user before force: true, which deploys without it. Returns installed, partial (installed but some flows did not activate), the rollback link and the flow activation result. Uses the instance the app was last deployed to or pulled from when none is given. Requires SN Utils Pro or Trial and the createArtifacts permission.',
     cliCommand: 'sdk deploy',
     cliUsage: 'snu sdk deploy [projectPath] [--force] [--instance <i>] [--json]',
     cliOptions: {

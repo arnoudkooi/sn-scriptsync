@@ -241,7 +241,7 @@ Verify WebSocket server is running and browser helper tab is connected. **Always
 **`helper` tells you which SN Utils build is connected.** `debuggerAvailable` is true only on the SN Utils Debug edition; most users run the regular build. You don't need this to take screenshots (`take_screenshot` auto-routes to the best available path), but it tells you what else this session can do:
 
 - `debuggerAvailable: false` → explicit debugger commands (`capture_full_page`, network/console capture, dialog handling) will return `E_CDP_UNAVAILABLE`, and a screenshot on an ungranted tab will require the user's one-time icon click.
-- `debuggerAvailable: true` + `proFeatures: true` → full-page/element captures and network/console/dialog debugging are available (subject to the `browserDebugger` gate — see `get_capabilities`), and screenshots never need a permission click.
+- `debuggerAvailable: true` + `proFeatures: true` → debugging is available automatically, subject to the instance permissions in `get_capabilities`. Screenshots can use the debugger when there is no tab grant.
 - `helper: null` → the handshake hasn't arrived yet (or the license lookup failed); retry or fall back to `get_capabilities` for the authoritative, browser-verified view.
 
 **Response (server not running):**
@@ -301,7 +301,7 @@ Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `che
           "backgroundScripts": "approve",
           "deleteRecords": "off",
           "createArtifacts": "auto",
-          "browserDebugger": "off",
+          "browserDebugger": "auto",
           "restRequest": "auto"
         }
       }
@@ -327,7 +327,7 @@ Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `che
 
 - `tier` — `community` | `pro` | `trial` | `enterprise` (license of the connected helper tab).
 - `proFeatures` — `true` when the tier unlocks Pro features (e.g. `code_search`).
-- `cdp.available` — `true` only when the debugger adapter is present (Debug edition build) **and** the license is Pro/Trial/Enterprise.
+- `cdp.available` is true on SN Utils Debug with an active Pro, Trial or Enterprise license. The `browserDebugger` permission defaults to `auto`. Check the selected instance for overrides.
 - `cdp.reason` — when `available` is `false`, the code you would otherwise have hit: `E_CDP_UNAVAILABLE` (Community build / no debugger adapter) or `E_PRO_REQUIRED` (adapter present but license isn't Pro).
 - `capabilities` — what the connected helper's protocol supports. `commandReview: 1` means high-risk commands (`run_background_script`, `delete_record`, destructive `run_ui_action`, `delete_application`) go through the helper-tab **Review Queue**: expect `E_REVIEW_PENDING`, then collect the outcome with `get_review_result`. When `commandReview` is absent the helper is an older SN Utils build: those commands run directly and are gated by the `sn-scriptsync.*.enabled` VS Code settings instead.
 - `instanceGates` — per-instance tri-state grants keyed by instance origin, published only by helpers with `instanceSecurityGates: 1`. `off` refuses the command (`E_DISABLED`), `auto` runs it without review, `approve` routes it through the Review Queue. A gate that is missing for an instance counts as `off` (deny-wins). Checking gates up front lets you warn the user *before* issuing a command that will need their approval.
@@ -1158,7 +1158,7 @@ Delete a scoped application: its scoped metadata (records whose `sys_scope` is t
 
 ### `sdk_deploy` (Pro/Trial)
 
-Build, pack and install a ServiceNow SDK (NOW SDK / Fluent) app with the user's browser session, with no separate `now-sdk auth` login. It runs the project's own `now-sdk build` and `now-sdk pack`, then the SN Utils helper tab asks the user to confirm in a modal, installs the package and activates the app's flows. The call waits for that confirmation (up to 15 minutes), so tell the user to confirm in the helper tab. Needs the `createArtifacts` permission.
+Build, pack and install a ServiceNow SDK (NOW SDK / Fluent) app with the user's browser session, with no separate `now-sdk auth` login. It runs the project's own `now-sdk build` and `now-sdk pack`, then the SN Utils helper tab asks the user to confirm in a modal, installs the package and activates the app's flows. The call waits for that confirmation (up to 15 minutes), so tell the user to confirm in the helper tab. In that modal the user can allow repeat updates of the same app and version for 60 minutes; matching deploys then install without a question. Needs the `createArtifacts` permission.
 
 **Request:**
 ```json
@@ -1183,10 +1183,12 @@ Without `instance`, the app's linked instance (the one it was last deployed to o
   "app": { "name": "My App", "scope": "x_1234_my_app", "version": "1.0.0" },
   "rollbackUrl": "https://dev12345.service-now.com/sys_rollback_context.do?sys_id=...",
   "flowActivation": { "ok": true, "total": 1, "succeeded": 1, "failed": 0 },
+  "approval": { "mode": "manual", "repeatUntil": "2026-12-23T15:00:00.000Z" },
   "durationMs": 8200
 } }
 ```
 - `installed: true, partial: true`: the app installed, but some flows or actions did not activate. Report which, and suggest opening them in Flow Designer.
+- `approval.mode`: `manual` (confirmed in the modal) or `auto` (covered by the repeat approval). `repeatUntil` is when that approval ends, or `null` when the next deploy asks again. `get_capabilities` and `snu context --json` list the running ones as `deployApprovals`. Only the user can grant one, in the helper tab; there is no parameter for it. `force`, a new version, a missing change check or a failed deploy always asks again.
 
 **Errors:**
 - `E_INSTANCE_CHANGED`: the deploy would overwrite changes made on the instance since the last deploy or pull. `details.changes` lists each record with the `fields` it would overwrite and, when a pull cannot bring the change in, a `reason` (for example "compiled from your server source"). Ask the user whether to pull first (`sdk_pull`), copy the unpullable changes into the source, or overwrite (`force: true`). `details.instanceOnly` lists records that exist only on the instance; a deploy leaves them.
@@ -1197,7 +1199,7 @@ Without `instance`, the app's linked instance (the one it was last deployed to o
 - `E_UNSUPPORTED_HOST`: the connected SN Utils is too old to deploy apps.
 - `E_INVALID_PARAMS`: no project found, several projects and no `projectPath`, a path outside the workspace, the SDK not installed in the project (`npm install`), an SDK version outside 4.1 to 4.x, or an app type ScriptSync does not deploy (configuration project, Store app, global scope). Tell the user to use `now-sdk install` for those.
 - `E_COMMAND_FAILED`: build or install failed, or the instance refused the app (installed from the Store, or its scope is used by another app). `details` carries `trackerUrl` (the install's execution tracker) and `reason` (the cause the instance logged, e.g. a scope that does not match the instance's vendor prefix).
-- `E_TIMEOUT`: no result in time. The install may still have finished: check the app on the instance before deploying again.
+- `E_TIMEOUT`: no result in time, or the helper lost track of the install (`details.uncertain`). The install may still have finished: check the app on the instance before deploying again.
 
 The result also carries `instance`, `baselineRecorded` (the state used for the next change check) and, after a forced deploy, `overwritten`.
 
@@ -1795,7 +1797,9 @@ Execute a server-side background script (`/sys.scripts.do`) on the instance and 
 - `E_REVIEW_PENDING` — the instance gate is set to Approve: the script is waiting in the helper tab Review Queue. Tell the user to approve it in the SN Utils ScriptSync helper tab in their browser, then collect the output with `get_review_result`.
 - `E_USER_REJECTED` — the developer rejected the script in the Review Queue; don't retry without asking.
 - `E_UNAUTHORIZED` — the instance refused the session before running the script (session lost, or the user can't run background scripts). Only when the reply proves the script never ran is the token refreshed and the script run once more; otherwise nothing is replayed.
-- `E_TIMEOUT` / `E_BROWSER_DISCONNECTED` — the wait ended, **not necessarily the script**: it may still be running or may have finished. Never run a mutating script again after these. Check its effect first (query the records it changes).
+- `E_ACL` with `details.outcome: "unknown"`: the instance answered HTTP 403 without a result, usually because the session may not run background scripts. It was not run again.
+- `details.outcome` says what is known: `rejected_before_run` (never started) or `unknown`. A script that prints nothing still succeeds, with an `executionId` and an empty `stdout`; an answer without a result page never counts as a run.
+- `E_TIMEOUT` / `E_BROWSER_DISCONNECTED` — the wait or the answer was lost, **not necessarily the script**: it may still be running or may have finished. Never run a mutating script again after these. Check its effect first (query the records it changes).
 - `E_INVALID_PARAMS` — missing `script`.
 
 > The pragmatic escape hatch for bulk data fixes that the typed commands don't cover. Output is whatever `/sys.scripts.do` returns (the `gs.print` lines plus the server's evaluation log).
@@ -2016,11 +2020,11 @@ Refresh browser tabs showing the artifact preview. Useful after updating a widge
 **Note:** This refreshes ALL browser tabs matching the widget's preview URLs, plus the active tab if it's on the same instance.
 
 ### `take_screenshot` ⚡ (Remote - Async)
-Take a screenshot of a ServiceNow page. The browser picks the best capture path it actually has — no capability juggling needed on your side:
+Take a screenshot of a ServiceNow page. The browser chooses the capture method automatically.
 
-1. **activeTab** (tab already granted): captures directly, as always.
-2. **Chrome debugger**: when the grant is missing and the connected build supports it (Debug edition + Pro + `sn-scriptsync.browserDebugger.enabled`), the browser captures via the debugger instead — no user action, just a brief flash of Chrome's debugger banner. The result carries `"capturedVia": "debugger"`.
-3. **Ask the user**: only when neither path works does `E_SCREENSHOT_PERMISSION` surface — the user must click the SN Utils extension icon on the target tab, and a retry is built in (see below).
+1. If the tab has a capture grant, the browser uses **activeTab**.
+2. With **SN Utils Debug** and Pro, Trial or Enterprise, the debugger can capture an ungranted tab automatically when the instance allows it. Chrome briefly shows its debugger banner. The result includes `"capturedVia": "debugger"`.
+3. If neither method works, the browser asks for a one-time click on the SN Utils icon on the target tab.
 
 **Permission notes (regular build — most users):**
 - **First screenshot**: user must click the SN Utils extension icon on the target tab to grant permission
@@ -2089,7 +2093,7 @@ The extension auto-retries once (~10s) after a permission error before surfacing
 4. If no matching tab is found, a new tab will be opened
 
 **Handling permission errors:**
-If `E_SCREENSHOT_PERMISSION` surfaces, the debugger route was already tried or isn't available — inform the user they need to click the SN Utils extension icon, then retry the screenshot command. (If the error's details say `cdpFallbackAvailable: true`, the build could do debugger captures but the user hasn't enabled `sn-scriptsync.browserDebugger.enabled` — you can mention that as an alternative.)
+If `E_SCREENSHOT_PERMISSION` surfaces, ask the user to click the SN Utils icon on the target tab and retry once. The browser has already checked whether it can use the debugger.
 
 ### `navigate_and_screenshot`
 

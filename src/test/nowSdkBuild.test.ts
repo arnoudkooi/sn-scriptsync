@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runNowSdk } from '../NowSdkBuild';
+import { activeDeployApprovals, runNowSdk } from '../NowSdkBuild';
 
 test('SDK execution passes paths and shell metacharacters as literal arguments', async (t) => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'snu sdk & space-'));
@@ -26,4 +26,10 @@ test('SDK execution reports missing installs and failed commands', async (t) => 
 	fs.mkdirSync(bin, { recursive: true });
 	fs.writeFileSync(path.join(bin, 'index.js'), 'console.error("build failed detail"); process.exit(7);');
 	await assert.rejects(runNowSdk(root, ['build']), /now-sdk build failed \(exit 7\).*\nbuild failed detail/);
+});
+
+test('reported deploy approvals are filtered to well-formed ones that still run', () => {
+	const ok = { instanceOrigin: 'https://dev1.service-now.com', scope: 'x_a_b', version: '1.0.0', initiatedBy: 'agent', expiresAt: 2000 };
+	assert.deepEqual(activeDeployApprovals([{ ...ok, user: 'admin' }, { ...ok, expiresAt: 1000 }, { ...ok, initiatedBy: 'x' }, null, 'x'], 1000), [ok]);
+	assert.deepEqual(activeDeployApprovals(undefined), []);
 });

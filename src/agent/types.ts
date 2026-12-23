@@ -71,6 +71,8 @@ export interface HelperBuildInfo {
 	tier?: 'free' | 'pro' | 'trial' | 'enterprise';
 	licenseResolved?: boolean;
 	capabilities?: HelperCapabilities;
+	/** Repeat-update approvals as the helper last reported them (activeDeployApprovals filters them). */
+	deployApprovals?: unknown[];
 	cdp?: { available: boolean; reason: string | null };
 	sessionEpoch?: string;
 	instanceGates?: Record<string, InstanceGateSnapshot>;
@@ -97,6 +99,9 @@ export interface ReviewEnvelope {
 export interface AgentContext {
 	request: AgentRequest;
 	instanceFolder: string;
+	/** Host-resolved target and review outcome, never taken from caller params. */
+	instanceOrigin?: string;
+	debuggerApproved?: boolean;
 	workspaceRoot: string;
 	/** Push a message to the connected browser helper tab. */
 	sendToBrowser(payload: any): void;

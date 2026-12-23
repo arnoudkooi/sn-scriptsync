@@ -3,7 +3,7 @@ import { CommandHandler } from '../types';
 import { discover } from '../discovery';
 import { commandNames, getCommand } from './index';
 import { getRuntime } from '../runtime';
-import { getSetting } from './_shared';
+import { getSetting, hasBrowserDebugger } from './_shared';
 import { resolveInstanceFolder } from '../instanceResolver';
 import { AgentError } from '../errors';
 import { resolveGateMode } from '../policy';
@@ -18,7 +18,9 @@ const get_discovery: CommandHandler = {
   },
   async handle(ctx, params) {
     const hostGates = Object.fromEntries(['backgroundScripts', 'deleteRecords', 'createArtifacts', 'updateRecords', 'browserDebugger', 'restRequest'].map(gate => [gate,
-      getSetting<boolean>(`${gate}.enabled`, gate === 'createArtifacts' || (gate === 'updateRecords' && getSetting<boolean>('createArtifacts.enabled', true))),
+      gate === 'browserDebugger'
+        ? hasBrowserDebugger(ctx.getHelperBuildInfo()) && getSetting('browserDebugger.enabled', true)
+        : getSetting<boolean>(`${gate}.enabled`, gate === 'createArtifacts' || (gate === 'updateRecords' && getSetting<boolean>('createArtifacts.enabled', true))),
     ]));
     try {
       return await discover({

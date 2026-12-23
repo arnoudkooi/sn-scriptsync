@@ -1,3 +1,4 @@
+import { activeDeployApprovals } from '../../NowSdkBuild';
 import { publicCapabilities, usageModeOf, usageStatus } from '../usageMetrics';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -401,12 +402,12 @@ const get_capabilities: CommandHandler = {
 				instanceGates: {
 					'https://example.service-now.com': {
 						revision: 3,
-						gates: { backgroundScripts: 'approve', deleteRecords: 'off', createArtifacts: 'auto', browserDebugger: 'off', restRequest: 'auto' },
+						gates: { backgroundScripts: 'approve', deleteRecords: 'off', createArtifacts: 'auto', browserDebugger: 'auto', restRequest: 'auto' },
 					},
 				},
 			},
 		},
-		notes: 'Requires a connected helper tab (E_BROWSER_DISCONNECTED otherwise). `cdp.available` is true only when both the CDP adapter is present (Pro build) and the license is Pro/Trial/Enterprise; when false, `cdp.reason` is the code you would have hit (`E_CDP_UNAVAILABLE` for a Community build, `E_PRO_REQUIRED` for a non-Pro license). `capabilities.commandReview: 1` means high-risk commands go through the helper-tab Review Queue (expect E_REVIEW_PENDING, then get_review_result); absent means an older SN Utils build, where high-risk commands run directly and are gated by the sn-scriptsync VS Code settings. `instanceGates` holds the per-instance tri-state grants (`off` refuses, `auto` runs without review, `approve` requires review) keyed by instance origin; a gate that is missing for an instance is treated as `off`, except `updateRecords`, which an older helper build does not publish at all and which then follows `createArtifacts`.',
+		notes: 'Requires a connected helper tab (E_BROWSER_DISCONNECTED otherwise). `cdp.available` is true on SN Utils Debug with an active Pro, Trial or Enterprise license. Otherwise, `cdp.reason` is `E_CDP_UNAVAILABLE` for a build without the adapter or `E_PRO_REQUIRED` for an ineligible license. `capabilities.commandReview: 1` means high-risk commands go through the helper-tab Review Queue (expect E_REVIEW_PENDING, then get_review_result); absent means an older SN Utils build, where high-risk commands run directly and are gated by the sn-scriptsync VS Code settings. `instanceGates` holds the per-instance tri-state grants (`off` refuses, `auto` runs without review, `approve` requires review) keyed by instance origin; a gate that is missing for an instance is treated as `off`, except `updateRecords`, which an older helper build does not publish at all and which then follows `createArtifacts`.',
 	},
 	async handle(ctx) {
 		const correlationId = `agent_${ctx.request.id}_${Date.now()}`;
@@ -428,6 +429,7 @@ const get_capabilities: CommandHandler = {
 			},
 			capabilities: publicCapabilities(r?.capabilities || { protocolVersion: 1 }),
 			instanceGates: r?.instanceGates || {},
+			deployApprovals: activeDeployApprovals(ctx.getHelperBuildInfo?.()?.deployApprovals),
 			// A current helper answers with its mode; an older one only told the
 			// host through helperUsageInfo.
 			usage: usageModeOf(r?.usageMode) ? usageStatus({ usageMode: r.usageMode }) : usageStatus(ctx.getHelperBuildInfo?.()?.capabilities),

@@ -244,7 +244,9 @@ What an AI agent is allowed to do on an instance is decided in **one** of two pl
 | Delete records | `sn-scriptsync.deleteRecords.enabled` | `SNU_ALLOW_DELETE_RECORDS` | `delete_record`, `delete_attachment`, `delete_application`, REST `DELETE`, delete verbs in `run_ui_action` | off |
 | REST writes | `sn-scriptsync.restRequest.enabled` | `SNU_ALLOW_REST_REQUEST` | `POST`/`PUT`/`PATCH` via `rest_request` | off |
 | Background scripts | `sn-scriptsync.backgroundScripts.enabled` | `SNU_ALLOW_BACKGROUND_SCRIPTS` | `run_background_script`, the `delete_application` cascade | off |
-| Browser debugger | `sn-scriptsync.browserDebugger.enabled` | `SNU_ALLOW_BROWSER_DEBUGGER` | the CDP capture commands | off |
+| Browser debugger | `sn-scriptsync.browserDebugger.enabled` | `SNU_ALLOW_BROWSER_DEBUGGER` | CDP commands and screenshot fallback | automatic with SN Utils Debug and Pro, Trial or Enterprise |
+
+**Browser debugger** works as soon as a licensed SN Utils Debug helper connects. No extra setup is needed. Screenshots try the tab's existing grant first. If it is missing, ScriptSync can use the debugger when **Agent Access** allows automatic capture for that instance. With **Off** or **Approve**, ordinary screenshots still use the tab grant.
 
 Deleting records and running background scripts are held for your approval in the helper tab even when granted — unless you set that permission to `auto`, which pre-approves them for that instance. On an older helper that cannot show the Review Queue, a granted permission simply runs.
 

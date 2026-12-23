@@ -224,6 +224,8 @@ export async function deployNowSdkApp(deps: NowSdkDeployDeps, resource?: vscode.
 				log(`On ${instance.name} but not in your source (a deploy leaves them): ${conflicts.instanceOnly.map(describeChange).join(', ')}`);
 			}
 			const changes = conflicts?.overwritten || [];
+			// Past the prompts below, a failed check or a conflict means the user chose to go on.
+			const check = { forced: !!checkError || changes.length > 0, instanceChecked: instanceZip !== null && changes.length === 0 };
 			if (changes.length > 0) {
 				const shown = changes.slice(0, 5).map(describeChange).join(', ');
 				const more = changes.length > 5 ? ` and ${changes.length - 5} more` : '';
@@ -246,12 +248,12 @@ export async function deployNowSdkApp(deps: NowSdkDeployDeps, resource?: vscode.
 				}
 			}
 
-			progress.report({ message: `confirm in the ScriptSync helper tab to install on ${instance.name}...` });
+			progress.report({ message: `installing on ${instance.name}; confirm in the ScriptSync helper tab if it asks...` });
 			const requestId = `sdkdeploy_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 			const pending = deps.waitForHelper(requestId, DEPLOY_TIMEOUT_MS, instance.name);
 			// From here the instance changes: an earlier download no longer describes it.
 			forgetDownload(project.root, instance.name);
-			deps.sendToHelper(buildDeployMessage(requestId, pkg, target, 'editor'));
+			deps.sendToHelper(buildDeployMessage(requestId, pkg, target, 'editor', check));
 			sent = true;
 			const outcome = summarizeDeployResult(await pending);
 			reportResult(project, instance.name, outcome);

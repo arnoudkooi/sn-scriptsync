@@ -341,14 +341,14 @@ Several dedicated commands exist specifically to avoid hand-rolling fragile REST
 - **Many records on one table → `create_records` / `update_records`.** Up to 200 rows per call, one review for the batch, an outcome per row. Do not loop single writes, and do not reach for `rest_request` batch calls or a GlideRecord loop in `run_background_script` for data the typed commands can write. Rows that succeed are **not rolled back**: after a partial failure retry only the rows that did not succeed, query the table first for rows marked `unknown`, and use `get_batch_result` with the `batchId` when an answer was lost. Use `dryRun: true` to check the rows first.
 - **Linking to a UI Page → `get_served_url`.** Scoped UI pages are *stored* with an unprefixed `name` but *served* at `/x_<scope>_<name>.do`. Let `get_served_url` compute it; do **not** hand-prefix the page `name` yourself (you'll double-prefix the served URL).
 - **Saving and verifying a change → follow the Workflow above.** Explicitly sync or write the intended changes. Pass `await: true` on direct writes and inspect the result: a successful `verified: true` with matching `persisted` content confirms verification by the host, so skip any duplicate read-back. Only if the save has run without that confirmation, use `get_record` to compare the saved values yourself. `synced: true` and `sys_mod_count` alone are insufficient. Respect pending approval and report an unverified result without blindly retrying the write.
-- **Screenshots → prefer `navigate_and_screenshot`** (navigate → wait → capture in one call). The **first** call against a brand-new tab — or any tab after an extension-host restart — returns `code: E_SCREENSHOT_PERMISSION`. If Pro is available, **fall back to `capture_full_page` (CDP, no per-tab grant)** rather than prompting for the icon click; otherwise use the grant checkpoint (the user clicks the SN Utils icon on that tab once, then you retry).
-- **`E_DISABLED` is a settings gate, not a bug.** Preflight all of them in one shot with `get_capabilities` → `gates` instead of discovering them mid-operation. The full set:
+- **Screenshots** use `navigate_and_screenshot` to navigate, wait and capture in one call. The browser picks the capture method automatically.
+- **Check permissions with `get_discovery`** before running a command. The helper tab publishes per-instance permissions. Older helpers use the following VS Code settings.
   - `createArtifacts` (`sn-scriptsync.createArtifacts.enabled`, **default on**) → `create_record`, `create_records`, `create_artifact`, `create_application`, `create_table`, `add_column`, `upload_attachment` (an upload inserts a `sys_attachment` row).
   - `updateRecords` (`sn-scriptsync.updateRecords.enabled`, **default on**) → `update_record`, `update_record_batch`, `update_records`, `run_ui_action` (committing the open form writes the record). Unset, it follows `createArtifacts`, so an instance that holds creates for approval holds updates too.
   - `restRequest` (`sn-scriptsync.restRequest.enabled`, default off) → POST/PUT/PATCH via `rest_request`.
   - `deleteRecords` (`sn-scriptsync.deleteRecords.enabled`, default off) → `delete_record`, DELETE via `rest_request`, delete UI verbs in `run_ui_action`.
   - `backgroundScripts` (`sn-scriptsync.backgroundScripts.enabled`, default off) → `run_background_script` and the `delete_application` cascade.
-  - `browserDebugger` (`sn-scriptsync.browserDebugger.enabled`, default off) → all CDP commands.
+  - `browserDebugger` is automatic with SN Utils Debug and Pro, Trial or Enterprise, subject to instance permissions. It covers CDP commands and screenshot fallback.
 
   When you hit `E_DISABLED`, tell the user exactly which setting to enable rather than retrying.
 - **`rest_request` is the escape hatch.** Use it only for endpoints the typed commands don't cover. The param is `endpoint` (instance-relative, starts with `/`) — not `url`. Write methods are gated the same way as the destructive commands above.
@@ -357,9 +357,8 @@ Several dedicated commands exist specifically to avoid hand-rolling fragile REST
 
 ### 📸 Handling `E_SCREENSHOT_PERMISSION`
 
-`take_screenshot` and `navigate_and_screenshot` need a one-time, per-tab capture grant. The first call against a brand-new tab — or any tab after an extension-host restart — returns `code: E_SCREENSHOT_PERMISSION`. This is expected, not a failure. Handle it with a confirmation checkpoint, never a silent retry loop:
+`take_screenshot` and `navigate_and_screenshot` first use the tab's capture grant. If it is missing, licensed SN Utils Debug builds can use the debugger automatically when the instance allows it. Only ask for a click after `E_SCREENSHOT_PERMISSION`.
 
-0. **First, try the debugger screenshot.** If SN Utils **Pro** is active, retry the capture with `capture_full_page` (`fullPage:false` for a viewport shot, or `selector` / `fullPage:true` as needed). It uses the Chrome debugger and needs **no** per-tab grant, so it sidesteps `E_SCREENSHOT_PERMISSION` entirely — at the cost of the brief debugger banner. Only if that returns `E_PRO_REQUIRED` / `E_CDP_UNAVAILABLE` (or the user declined the debugger) continue to the icon-click checkpoint below.
 1. **STOP** — do not retry automatically in a loop.
 2. **Prompt the user with a confirmation checkpoint** (a UI question with “Done — I've granted permission” / “Cancel” options), naming the exact tab/URL they need to click the **SN Utils icon** on.
 3. When the user confirms “Done”, **retry the same screenshot call once**.

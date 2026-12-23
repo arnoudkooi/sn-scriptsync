@@ -5,7 +5,7 @@ import { AgentRequest, AgentResponse } from './types';
 import { AgentError } from './errors';
 import { beginUsage, FinishUsage } from './usageMetrics';
 import { getCommand } from './commands';
-import { getSetting } from './commands/_shared';
+import { getSetting, hasBrowserDebugger } from './commands/_shared';
 import { resolveInstanceFolder } from './instanceResolver';
 import { buildContext, getRuntime } from './runtime';
 import { getCommandPolicy, GATE_FALLBACKS, resolveGateMode } from './policy';
@@ -153,14 +153,18 @@ async function executeAgentCommand(request: AgentRequest, options: DispatchOptio
 				isReviewRequired = true;
 			}
 		} else {
-			// Legacy helper: same VS Code settings and defaults as v4.7.9. A gate
+			if (gateName === 'browserDebugger' && !hasBrowserDebugger(helperBuildInfo)) {
+				return errorResponse(request.id, request.command, helperBuildInfo?.debuggerAvailable ? 'E_PRO_REQUIRED' : 'E_CDP_UNAVAILABLE',
+					'Browser debugging requires SN Utils Debug with an active Pro, Trial or Enterprise license.');
+			}
+			// Legacy helper: fall back to VS Code settings. A gate
 			// with no setting of its own inherits its GATE_FALLBACKS predecessor,
 			// so sn-scriptsync.createArtifacts.enabled governs updates too until
 			// sn-scriptsync.updateRecords.enabled is set explicitly.
 			const fallbackGate = GATE_FALLBACKS[gateName];
 			const legacyDefault = fallbackGate
 				? getSetting<boolean>(`${fallbackGate}.enabled`, fallbackGate === 'createArtifacts')
-				: gateName === 'createArtifacts';
+				: gateName === 'createArtifacts' || gateName === 'browserDebugger';
 			if (!getSetting<boolean>(`${gateName}.enabled`, legacyDefault)) {
 				return errorResponse(request.id, request.command, 'E_DISABLED',
 					`${label} is disabled. Enable sn-scriptsync.${gateName}.enabled in VS Code settings, or update SN Utils to grant it per instance in the helper tab.`);
@@ -181,6 +185,7 @@ async function executeAgentCommand(request: AgentRequest, options: DispatchOptio
 		}
 		ctx = buildContext(request, instanceFolder);
 	}
+	ctx.instanceOrigin = instanceOrigin;
 
 	// Review mode holds a record batch in Pending Saves first. The helper
 	// review happens when the user syncs it, on the payload as they left it
@@ -242,6 +247,7 @@ async function executeAgentCommand(request: AgentRequest, options: DispatchOptio
 				// execute it here now that the human has signed off.
 				markReviewRunning(reviewId);
 				try {
+					ctx.debuggerApproved = policy.gates.includes('browserDebugger');
 					const result = await handler.handle(ctx, request.params || {});
 					return { id: request.id, command: request.command, status: 'success', result, timestamp: Date.now() };
 				} catch (err: any) {

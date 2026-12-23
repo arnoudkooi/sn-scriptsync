@@ -727,7 +727,12 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
         const client = new ScriptSyncClient({ portFile, cwd: process.cwd() });
         const caps = await client.execute({ command: 'get_capabilities', params: {} }, 5_000);
         const gates = caps.result?.gates && typeof caps.result.gates === 'object' ? caps.result.gates : {};
-        return { live: { pid: status.health.pid, version: status.health.bridgeVersion, gates }, vscode: false };
+        const live = {
+          pid: status.health.pid, version: status.health.bridgeVersion, gates,
+          cdpAvailable: caps.result?.cdp?.available === true,
+          browserDebuggerAuto: caps.result?.browserDebuggerAuto,
+        };
+        return { live, vscode: false };
       } catch {
         return { live: null, vscode: false };
       }
@@ -745,15 +750,16 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
           throw new ScriptSyncClientError(`Usage: snu permissions set ${gate} on|off`, 'E_INVALID_PARAMS');
         }
         const change = sub === 'set' ? setPermission({ gate, value: value as boolean }) : unsetPermission({ gate });
-        const report = describePermissions();
         const { live, vscode } = await liveGates();
+        const report = describePermissions({ cdpAvailable: live?.cdpAvailable });
         const stale = staleLiveGates(report, live);
         const effective = report.gates.find((g) => g.gate === gate)!;
         if (isJsonMode) {
           outputJson({ ...change, effective: effective.value, source: effective.source, restartRequired: stale.length > 0 });
         } else {
-          const label = gateDefinition(gate).label;
+          const { label, defaultValue } = gateDefinition(gate);
           if (sub === 'set') console.log(`\n✓ ${label} ${value ? 'on' : 'off'} (written to ${change.file}).`);
+          else if (effective.source === 'default' && defaultValue === 'auto') console.log(`\n✓ ${label} now follows the connected SN Utils build and license automatically.`);
           else console.log(`\n✓ ${label} removed from ${change.file}; now ${effective.value ? 'on' : 'off'} (${effective.source}).`);
           if (effective.source === 'env' && effective.value !== value && sub === 'set') {
             console.log(`  Note: ${effective.envVar} in this shell overrides the file and keeps it ${effective.value ? 'on' : 'off'}.`);
@@ -763,8 +769,8 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
           console.log('');
         }
       } else if (sub === undefined) {
-        const report = describePermissions();
         const { live } = await liveGates();
+        const report = describePermissions({ cdpAvailable: live?.cdpAvailable });
         if (isJsonMode) outputJson({ ...report, live });
         else process.stdout.write(formatPermissions(report, live));
       } else {

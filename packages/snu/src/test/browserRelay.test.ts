@@ -8,6 +8,9 @@ import { StandaloneWsBridge } from '../server/wsBridge.js';
 import { PendingRegistry } from '../server/pendingRegistry.js';
 import { StandaloneDispatcher, BROWSER_ACTIONS } from '../server/dispatcher.js';
 
+// Isolate default behavior from the developer's settings and environment.
+const configOptions = { settingsFile: '', env: {} };
+
 // Action names the SN Utils helper tab dispatches on (scriptsync.js in the
 // extension). The helper drops an unknown action without replying, so a drift
 // here is only ever seen as E_TIMEOUT by the user. Update both sides together.
@@ -101,15 +104,21 @@ test('Helper state: cdp is derived from the build and the license, never a place
   }
 });
 
-test('take_screenshot: sends takeScreenshot with the debugger opt-in and saves the PNG', async () => {
+test('take_screenshot: Debug with Pro enables the fallback without configuration and saves the PNG', async () => {
   const h = await connectHelper();
   try {
-    const dispatcher = new StandaloneDispatcher({ cwd: h.tmpDir, wsBridge: h.wsBridge, pending: h.pending, cliFlags: { browserDebugger: true } } as any);
+    const dispatcher = new StandaloneDispatcher({ cwd: h.tmpDir, wsBridge: h.wsBridge, pending: h.pending, configOptions });
+    h.ws.send(JSON.stringify({ action: 'helperBuildInfo', debuggerAvailable: true }));
+    h.ws.send(JSON.stringify({ action: 'helperLicenseInfo', tier: 'pro', proFeatures: true }));
+    await waitFor(() => h.wsBridge.getHelperState().cdp.available || undefined);
+    const caps = await dispatcher.dispatch({ id: 'caps', command: 'get_capabilities' });
+    assert.strictEqual(caps.result.gates.browserDebugger, true);
     const png = Buffer.from('not really a png, but bytes');
     const resultPromise = dispatcher.dispatch({ id: 'shot1', command: 'take_screenshot', params: { url: 'https://dev123.service-now.com/*', fileName: 'form' } });
 
     const msg = await waitFor(() => h.received.find((m) => m.action === 'takeScreenshot'));
     assert.strictEqual(msg.allowDebugger, true);
+    assert.strictEqual(msg.debuggerOrigin, 'https://dev123.service-now.com');
     assert.strictEqual(msg.url, 'https://dev123.service-now.com/*');
     assert.strictEqual(msg.fileName, 'form.png');
     assert.ok(msg.agentRequestId);
@@ -137,13 +146,49 @@ test('take_screenshot: sends takeScreenshot with the debugger opt-in and saves t
   }
 });
 
-test('take_screenshot: no debugger opt-in by default, and a permission refusal is retried once', async () => {
+test('take_screenshot: fallback follows live capability and instance grants without a restart', async () => {
   const h = await connectHelper();
   try {
-    const dispatcher = new StandaloneDispatcher({ cwd: h.tmpDir, wsBridge: h.wsBridge, pending: h.pending, cliFlags: { browserDebugger: false } } as any);
+    const dispatcher = new StandaloneDispatcher({ cwd: h.tmpDir, wsBridge: h.wsBridge, pending: h.pending, configOptions });
+    const origin = 'https://dev123.service-now.com';
+    let count = 0;
+    async function check(available: boolean, allowed: boolean) {
+      const caps = await dispatcher.dispatch({ id: 'caps', command: 'get_capabilities' });
+      assert.strictEqual(caps.result.gates.browserDebugger, available);
+      const result = dispatcher.dispatch({ id: 'fallback' + count, command: 'take_screenshot', params: { tabId: 7, allowDebugger: true } });
+      const msg = await waitFor(() => h.received.filter(m => m.action === 'takeScreenshot')[count]);
+      count++;
+      h.ws.send(JSON.stringify({ action: 'screenshotResponse', agentRequestId: msg.agentRequestId, imageData: 'AQ==' }));
+      assert.strictEqual((await result).status, 'success');
+      assert.strictEqual(msg.allowDebugger, allowed);
+    }
+    await check(false, false);
+    h.ws.send(JSON.stringify({ action: 'helperBuildInfo', debuggerAvailable: true, capabilities: { instanceSecurityGates: 1 } }));
+    await waitFor(() => h.wsBridge.getHelperState().cdp.reason === 'E_PRO_REQUIRED' || undefined);
+    await check(false, false);
+    h.ws.send(JSON.stringify({ action: 'helperLicenseInfo', tier: 'trial', proFeatures: true }));
+    await waitFor(() => h.wsBridge.getHelperState().cdp.available || undefined);
+    await check(true, false); // No instance snapshot yet.
+    let revision = 0;
+    for (const browserDebugger of ['off', 'approve', 'auto']) {
+      h.ws.send(JSON.stringify({ action: 'helperGatesUpdated', instanceOrigin: origin, revision: ++revision,
+        gates: { backgroundScripts: 'off', deleteRecords: 'off', createArtifacts: 'auto', restRequest: 'off', browserDebugger } }));
+      await waitFor(() => h.wsBridge.getHelperState().instanceGates.get(origin)?.revision === revision || undefined);
+      await check(true, browserDebugger === 'auto');
+    }
+    h.ws.send(JSON.stringify({ action: 'helperBuildInfo', debuggerAvailable: false }));
+    await waitFor(() => h.wsBridge.getHelperState().cdp.reason === 'E_CDP_UNAVAILABLE' || undefined);
+    await check(false, false);
+  } finally {
+    await h.close();
+  }
+});
+
+test('take_screenshot: explicit off wins on Debug and a permission refusal is retried once', async () => {
+  const h = await connectHelper();
+  try {
+    const dispatcher = new StandaloneDispatcher({ cwd: h.tmpDir, wsBridge: h.wsBridge, pending: h.pending, cliFlags: { browserDebugger: false } });
     dispatcher.screenshotRetryDelayMs = 20;
-    // Debug edition with Pro on the other end: the refusal must say which
-    // host permission would let the debugger capture instead.
     h.ws.send(JSON.stringify({ action: 'helperBuildInfo', debuggerAvailable: true }));
     h.ws.send(JSON.stringify({ action: 'helperLicenseInfo', tier: 'pro', proFeatures: true }));
     await new Promise((r) => setTimeout(r, 30));
@@ -180,7 +225,8 @@ test('take_screenshot: no debugger opt-in by default, and a permission refusal i
     assert.strictEqual(resp.details?.tabId, 9);
     assert.strictEqual(resp.details?.browserDebuggerGate, 'off');
     assert.strictEqual(resp.details?.cdpFallbackAvailable, true);
-    assert.match(resp.error || '', /SNU_ALLOW_BROWSER_DEBUGGER=1/);
+    assert.match(resp.error || '', /click the SN Utils icon/i);
+    assert.doesNotMatch(resp.error || '', /snu permissions|SNU_ALLOW_BROWSER_DEBUGGER/);
     assert.doesNotMatch(resp.error || '', /capture_full_page/);
     assert.ok(!fs.existsSync(path.join(h.tmpDir, 'screenshots')));
   } finally {

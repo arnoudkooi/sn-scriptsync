@@ -33,7 +33,9 @@ Execute a server-side background script (`/sys.scripts.do`) on the instance and 
 - `E_REVIEW_PENDING` — the instance gate is set to Approve: the script is waiting in the helper tab Review Queue. Tell the user to approve it in the SN Utils ScriptSync helper tab in their browser, then collect the output with `get_review_result`.
 - `E_USER_REJECTED` — the developer rejected the script in the Review Queue; don't retry without asking.
 - `E_UNAUTHORIZED` — the instance refused the session before running the script (session lost, or the user can't run background scripts). Only when the reply proves the script never ran is the token refreshed and the script run once more; otherwise nothing is replayed.
-- `E_TIMEOUT` / `E_BROWSER_DISCONNECTED` — the wait ended, **not necessarily the script**: it may still be running or may have finished. Never run a mutating script again after these. Check its effect first (query the records it changes).
+- `E_ACL` with `details.outcome: "unknown"`: the instance answered HTTP 403 without a result, usually because the session may not run background scripts. It was not run again.
+- `details.outcome` says what is known: `rejected_before_run` (never started) or `unknown`. A script that prints nothing still succeeds, with an `executionId` and an empty `stdout`; an answer without a result page never counts as a run.
+- `E_TIMEOUT` / `E_BROWSER_DISCONNECTED` — the wait or the answer was lost, **not necessarily the script**: it may still be running or may have finished. Never run a mutating script again after these. Check its effect first (query the records it changes).
 - `E_INVALID_PARAMS` — missing `script`.
 
 > The pragmatic escape hatch for bulk data fixes that the typed commands don't cover. Output is whatever `/sys.scripts.do` returns (the `gs.print` lines plus the server's evaluation log).

@@ -1,6 +1,6 @@
 import { CommandHandler } from '../types';
 import { AgentError } from '../errors';
-import { mustGetInstanceSettings, runBackgroundScript } from './_shared';
+import { mustGetInstanceSettings, runBackgroundScript, scriptOutputOf } from './_shared';
 import { scriptResult } from '../backgroundScript';
 
 const run_background_script: CommandHandler = {
@@ -12,7 +12,7 @@ const run_background_script: CommandHandler = {
 	},
 	// A reviewed run executes in the helper tab; shape its reply the same way.
 	fromHelperResult(reply) {
-		return scriptResult(reply?.output);
+		return scriptResult(scriptOutputOf(reply));
 	},
 	async handle(ctx, params) {
 		const script = params?.script;

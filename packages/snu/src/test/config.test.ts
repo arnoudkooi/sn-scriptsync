@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { resolveStandaloneConfig } from '../server/config.js';
 
-test('Config: standalone host gates fail-closed by default', () => {
-  const conf = resolveStandaloneConfig();
+test('Config: standalone debugger follows the helper by default', () => {
+  const conf = resolveStandaloneConfig(undefined, { settingsFile: '', env: {} });
   assert.strictEqual(conf.gates.backgroundScripts, false);
   assert.strictEqual(conf.gates.deleteRecords, false);
   assert.strictEqual(conf.gates.restRequest, false);
-  assert.strictEqual(conf.gates.browserDebugger, false);
+  assert.strictEqual(conf.gates.browserDebugger, 'auto');
   assert.strictEqual(conf.gates.createArtifacts, true);
   assert.strictEqual(conf.reviewHighRisk, true);
 });

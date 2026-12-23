@@ -104,6 +104,8 @@ export function formatHumanOutput(command: string, result: any, cliCommand?: str
     const flow = result.flowActivation;
     if (flow) lines.push(`Flows: ${flow.error ? flow.error : `${flow.succeeded ?? 0} of ${flow.total ?? 0} activated`}`);
     if (result.rollbackUrl) lines.push(`Rollback: ${result.rollbackUrl}`);
+    if (result.approval?.mode === 'auto') lines.push(`${ANSI.gray}Auto-approved by the repeat-update approval in the helper tab.${ANSI.reset}`);
+    if (result.approval?.repeatUntil) lines.push(`${ANSI.gray}Repeat updates of this version need no confirmation until ${new Date(result.approval.repeatUntil).toLocaleTimeString()}.${ANSI.reset}`);
     if (result.overwritten?.length) lines.push(`${ANSI.yellow}Overwrote instance changes: ${result.overwritten.map(describeChange).join(', ')}${ANSI.reset}`);
     if (result.instanceOnly?.length) lines.push(`${ANSI.gray}On the instance but not in your source (left as is): ${result.instanceOnly.map(describeChange).join(', ')}${ANSI.reset}`);
     return `\n${lines.join('\n')}\n`;
@@ -153,6 +155,9 @@ export function formatHumanOutput(command: string, result: any, cliCommand?: str
     }
     if (result.usage) {
       lines.push(`  Usage Data:       collection ${result.usage.collection || 'unknown'}, sharing preference ${result.usage.sharingPreference || 'unknown'} ${ANSI.gray}(SN Utils settings > Usage Data)${ANSI.reset}`);
+    }
+    for (const a of Array.isArray(result.deployApprovals) ? result.deployApprovals : []) {
+      lines.push(`  App Updates:      ${a.scope} ${a.version} on ${a.instanceOrigin} from ${a.initiatedBy === 'editor' ? 'VS Code' : 'agents'} auto-approved until ${new Date(a.expiresAt).toLocaleTimeString()}`);
     }
     for (const warning of Array.isArray(result.warnings) ? result.warnings : []) {
       if (typeof warning === 'string') lines.push(`  ${ANSI.yellow}! ${warning}${ANSI.reset}`);

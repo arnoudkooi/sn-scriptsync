@@ -148,6 +148,9 @@ test('deploy records the baseline, stops when the instance changed, and deploys 
 	const first = await deploy.handle(syncCtx(), { projectPath: 'app-sync' });
 	assert.strictEqual(first.installed, true);
 	assert.strictEqual(first.baselineRecorded, true);
+	const firstCheck = harness.sent.find((m) => m.action === 'deployAppPackage').deployCheck;
+	assert.deepStrictEqual({ forced: firstCheck.forced, instanceChecked: firstCheck.instanceChecked }, { forced: false, instanceChecked: false }, 'no baseline means not checked');
+	assert.match(firstCheck.project, /^[0-9a-f]{64}$/);
 	assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, '.snu', 'deploy.json'), 'utf8')).instance, 'testinst');
 	harness.sent.length = 0;
 
@@ -163,6 +166,8 @@ test('deploy records the baseline, stops when the instance changed, and deploys 
 	harness.reply(instancePackage('v2'));
 	const forced = await deploy.handle(syncCtx(), { projectPath: 'app-sync', force: true });
 	assert.strictEqual(forced.installed, true);
+	assert.deepStrictEqual(harness.sent.find((m) => m.action === 'deployAppPackage').deployCheck, { project: firstCheck.project, forced: true, instanceChecked: false });
+	harness.sent.length = 0;
 	assert.deepStrictEqual(forced.overwritten, [{ label: 'Script Include Util', status: 'changed', file: `sys_script_include_${'a'.repeat(32)}.xml`, fields: ['script'] }]);
 
 	// The baseline now matches the instance, so the next deploy goes through.
@@ -172,6 +177,7 @@ test('deploy records the baseline, stops when the instance changed, and deploys 
 	const again = await deploy.handle(syncCtx(), { projectPath: 'app-sync' });
 	assert.strictEqual(again.installed, true);
 	assert.strictEqual(again.overwritten, undefined);
+	assert.deepStrictEqual(harness.sent.find((m) => m.action === 'deployAppPackage').deployCheck, { project: firstCheck.project, forced: false, instanceChecked: true });
 });
 
 test('a change check that fails stops the deploy unless forced, and the result says it was not checked', async () => {
@@ -224,4 +230,15 @@ test('pull refuses outside git, lists with dryRun, and applies in a clean reposi
 
 test('pull needs a helper that can download', async () => {
 	await assert.rejects(pull.handle(ctx(), { projectPath: 'app-pull' }), (e: any) => e.code === 'E_UNSUPPORTED_HOST');
+});
+
+test('the approval of a deploy is reported, and an unclear install is E_TIMEOUT', async () => {
+	const repeatUntil = '2026-12-23T15:00:00.000Z';
+	harness.reply({ success: true, approval: { mode: 'auto', repeatUntil, user: 'admin' } });
+	const result = await deploy.handle(ctx(), { projectPath: 'app-one' });
+	assert.deepStrictEqual(result.approval, { mode: 'auto', repeatUntil });
+
+	harness.reply({ success: false, uncertain: true, error: 'Could not read install progress (HTTP 502).', trackerUrl: 'https://testinst.service-now.com/t', approval: { mode: 'auto', repeatUntil: null } });
+	await assert.rejects(deploy.handle(ctx(), { projectPath: 'app-one' }), (e: any) =>
+		e.code === 'E_TIMEOUT' && e.details?.uncertain === true && e.details?.trackerUrl && e.details?.approval?.repeatUntil === null);
 });

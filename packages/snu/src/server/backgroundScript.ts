@@ -31,8 +31,9 @@ export interface ScriptResult extends ParsedScriptOutput {
 export interface ScriptReply {
 	success?: boolean;
 	code?: string;
+	error?: string;
 	/** The helper's verdict, in details like its record-batch replies. */
-	details?: { notStarted?: boolean } | null;
+	details?: { notStarted?: boolean; [key: string]: any } | null;
 	output?: string;
 }
 
@@ -94,6 +95,35 @@ export function parseScriptOutput(raw: string): ParsedScriptOutput {
 	};
 }
 
+/** Text only a result page or a script's own printed output carries. */
+const RAN_MARKER = /Script completed in scope\s|sys_script_execution_history\.do\?sys_id=|\*\*\* Script: /i;
+const NOT_A_RESULT = /name="sysparm_ck"|id="runscript"|<form[^>]*(login|user_name)/i;
+
+export interface ScriptFailure {
+	code: string;
+	message: string;
+	details?: any;
+}
+
+/**
+ * Null when the reply shows the script ran, else the failure to report. A
+ * finished script always comes back with a result page, even when it prints
+ * nothing, so a blank answer or a login page is not a run. Older helpers pass
+ * those on as `success: true`.
+ */
+export function scriptFailure(reply: ScriptReply | null | undefined): ScriptFailure | null {
+	if (!reply || reply.success === false) {
+		return { code: reply?.code || '', message: reply?.error || 'Background script failed', details: reply?.details };
+	}
+	const output = typeof reply.output === 'string' ? reply.output : '';
+	if (RAN_MARKER.test(output) || (output.trim() !== '' && !NOT_A_RESULT.test(output))) return null;
+	return {
+		code: 'E_TIMEOUT',
+		message: 'The instance answered without a result page, so it is unknown whether the background script ran. It was not run again. Check its effect (or the Script Execution History) before running it once more.',
+		details: { outcome: 'unknown', reason: output.trim() ? 'login_or_form' : 'empty_response', notStarted: false, retrySafe: false },
+	};
+}
+
 export function scriptResult(output: unknown): ScriptResult {
 	const raw = typeof output === 'string' ? output : '';
 	return { executed: true, output: raw, ...parseScriptOutput(raw) };
@@ -108,11 +138,16 @@ export function scriptResult(output: unknown): ScriptResult {
  *   sys.scripts.do refused the request instead of running it.
  * - The bare page text "not authorized" is that same refusal, as a reply.
  *
+ * Older helpers also gave that answer when the script ran and merely printed
+ * such words; they quote its output, so a result page in the message overrules
+ * the verdict.
+ *
  * Anything else, including E_ACL, an inferred code, a message that merely
  * mentions authorization, or a timeout, is not proof and is never retried.
  */
 export function scriptNotStarted(reply: ScriptReply | null | undefined): boolean {
 	if (!reply) return false;
+	if (reply.success === false && RAN_MARKER.test(String(reply.error || ''))) return false;
 	const verdict = reply.details?.notStarted;
 	if (typeof verdict === 'boolean') return verdict;
 	return isAuthRefusal(reply);

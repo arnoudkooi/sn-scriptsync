@@ -121,7 +121,7 @@ export async function discover(host: DiscoveryHost, instance?: string, options: 
     }
     const isCdp = command.category === 'debugger' || (command.name === 'take_screenshot' && params.cdp === true);
     if (needsBrowser && connected && !capabilities) unknowns.push(capabilityIssue || issue('E_CAPABILITIES_UNKNOWN', 'Repeat discovery after the helper handshake completes.'));
-    if (isCdp && helper?.cdp?.available === false) blockers.push(issue(helper.cdp.reason || 'E_CDP_UNAVAILABLE', 'Browser debugger commands need the SN Utils Debug edition, an active Pro/Trial/Enterprise license, and the Browser Debugger permission.'));
+    if (isCdp && helper?.cdp?.available === false) blockers.push(issue(helper.cdp.reason || 'E_CDP_UNAVAILABLE', 'Browser debugging requires SN Utils Debug with an active Pro, Trial or Enterprise license.'));
     if ((isCdp || ['code_search', 'sdk_deploy', 'sdk_pull'].includes(command.name)) && helper?.proFeatures === false) blockers.push(issue('E_PRO_REQUIRED', 'This command requires an active SN Utils Pro, Trial or Enterprise license.'));
     const protocol = PROTOCOLS[command.name];
     if (protocol && capabilities && features[protocol] !== 1 && !(policy.preflight && protocol === 'recordBatch')) blockers.push(issue('E_UNSUPPORTED_HOST', `Update SN Utils and reopen the helper tab; it does not advertise ${protocol}.`));
@@ -129,7 +129,8 @@ export async function discover(host: DiscoveryHost, instance?: string, options: 
     const gates = policy.gates.map(gate => {
       const mode = perInstance ? (host.instanceGate && origin ? host.instanceGate(origin, gate) : resolveGateMode(selectedGates, gate) ?? 'off') : null;
       const hostEnabled = resolveGateMode(host.hostGates, gate) === true;
-      if ((bridge.hostKind === 'standalone' || !perInstance) && !hostEnabled) {
+      // A missing debugger capability is a build/license issue, not a setting to enable.
+      if ((bridge.hostKind === 'standalone' || !perInstance) && !hostEnabled && (gate !== 'browserDebugger' || helper?.cdp?.available)) {
         blockers.push(issue('E_DISABLED', bridge.hostKind === 'standalone' ? `The user can enable ${gate} with snu permissions set ${gate} on, then snu restart.` : `The user can enable sn-scriptsync.${gate}.enabled in VS Code settings.`));
       }
       if (perInstance && selected && mode !== 'auto' && mode !== 'approve' && !(bridge.hostKind === 'standalone' && mode === true)) blockers.push(issue('E_DISABLED', `The user can grant ${gate} for ${origin || selected} in the helper tab's Agent Access settings.`));

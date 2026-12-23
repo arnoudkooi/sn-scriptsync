@@ -10,7 +10,7 @@
 import {
 	NowSdkProject, NowSdkProjectError, assertSupportedProject, assertSupportedSdk, readNowSdkProject, writeDeployLink,
 } from './NowSdkProject';
-import { NowSdkPackage, buildNowSdkPackage, summarizeDeployResult, DEPLOY_TIMEOUT_MS } from './NowSdkBuild';
+import { DeployCheck, NowSdkPackage, buildNowSdkPackage, summarizeDeployResult, DEPLOY_TIMEOUT_MS } from './NowSdkBuild';
 import {
 	InstanceChange, applyPullWithUndo, cleanupPull, deployConflicts, gitUncommittedPaths, hasBaseline, hasPulledBefore,
 	instanceChangesFromPackage, markDeployed, markPulled, saveBaselineFromPackage, stagePull,
@@ -30,7 +30,7 @@ export interface NowSdkTransport {
 	/** Download the app package; rejects with an error carrying `code` on failure. */
 	download(project: NowSdkProject): Promise<Buffer>;
 	/** Send the package to the helper tab and resolve with its raw deployAppPackageResponse. */
-	deploy(pkg: NowSdkPackage): Promise<any>;
+	deploy(pkg: NowSdkPackage, check: DeployCheck): Promise<any>;
 	log?(text: string): void;
 }
 
@@ -119,7 +119,7 @@ export async function deployFlow(root: string, transport: NowSdkTransport, opts:
 
 	let raw: any;
 	try {
-		raw = await transport.deploy(pkg);
+		raw = await transport.deploy(pkg, { forced: opts.force === true, instanceChecked: instanceZip !== null && changes.length === 0 });
 	} catch (e: any) {
 		if (e?.code === 'E_TIMEOUT') {
 			throw new NowSdkFlowError('E_TIMEOUT', `No deploy result within ${DEPLOY_TIMEOUT_MS / 60000} minutes. The install may still have finished: check the app on the instance before deploying again.`);
@@ -128,7 +128,8 @@ export async function deployFlow(root: string, transport: NowSdkTransport, opts:
 	}
 	const outcome = summarizeDeployResult(raw);
 	if (!outcome.installed) {
-		const code = ['E_PRO_REQUIRED', 'E_USER_REJECTED', 'E_PAUSED'].includes(outcome.code || '') ? outcome.code! : 'E_COMMAND_FAILED';
+		const code = ['E_PRO_REQUIRED', 'E_USER_REJECTED', 'E_PAUSED'].includes(outcome.code || '') ? outcome.code!
+			: outcome.uncertain ? 'E_TIMEOUT' : 'E_COMMAND_FAILED';
 		const reason = outcome.reason ? ` (${outcome.reason})` : '';
 		throw new NowSdkFlowError(code, `${outcome.error}${reason}`, { ...outcome, app });
 	}

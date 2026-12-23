@@ -9,7 +9,8 @@ import { NowSdkFlowError, NowSdkTransport, deployFlow, pullFlow } from '../../No
 // NOW SDK (Fluent) deploy and pull for agents and the `snu` CLI through the
 // VS Code bridge. The steps live in NowSdkFlows.ts and are shared with the
 // standalone bridge; this file only supplies the transport to the helper tab.
-// A deploy is always confirmed by the user in the helper tab's modal.
+// The user approves a deploy in the helper tab: per deploy, or for repeat
+// updates of the same app for a limited time. This side can only report that.
 
 const PULL_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -56,10 +57,10 @@ function transport(ctx: AgentContext, command: string): NowSdkTransport {
 			if (!result?.success) throw new AgentError(result?.code || 'E_COMMAND_FAILED', result?.error || 'Download failed');
 			return Buffer.from(String(result.packageBase64 || ''), 'base64');
 		},
-		async deploy(pkg) {
+		async deploy(pkg, check) {
 			const id = correlation('sdkdeploy');
 			const pending = ctx.waitForBrowserResponse<any>(id, DEPLOY_TIMEOUT_MS);
-			ctx.sendToBrowser(buildDeployMessage(id, pkg, instance, 'agent'));
+			ctx.sendToBrowser(buildDeployMessage(id, pkg, instance, 'agent', check));
 			return pending;
 		},
 		log: (text) => ctx.log(`[${command}] ${text.trimEnd()}`),
@@ -75,7 +76,7 @@ const sdk_deploy: CommandHandler = {
 	name: 'sdk_deploy',
 	requiresBrowser: true,
 	docs: {
-		summary: 'Build, pack and install a NOW SDK (Fluent) app on the instance with the browser session. Stops when the app changed on the instance since the last deploy or pull, unless force is set. The user confirms in the helper tab. Pro/Trial.',
+		summary: 'Build, pack and install a NOW SDK (Fluent) app on the instance with the browser session. Stops when the app changed on the instance since the last deploy or pull, unless force is set. The user confirms in the helper tab, or allowed repeat updates there. Pro/Trial.',
 		request: {
 			command: 'sdk_deploy',
 			id: 'deploy_1',
@@ -92,6 +93,7 @@ const sdk_deploy: CommandHandler = {
 			flowActivation: { ok: true, total: 1, succeeded: 1, failed: 0 },
 			baselineRecorded: true,
 			durationMs: 8200,
+			approval: { mode: 'manual', repeatUntil: '2026-12-23T15:00:00.000Z' },
 		},
 		notes: 'projectPath is relative to the workspace root and may be omitted when the workspace holds one NOW SDK project. E_INSTANCE_CHANGED lists records changed on the instance since the last deploy or pull: ask the user whether to pull them first (sdk_pull) or overwrite them (force: true). `partial: true` means the app installed but some flows or actions did not activate. A timeout after the package was sent means the outcome is unknown: check the app on the instance before deploying again.',
 	},

@@ -27,7 +27,7 @@ Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `che
           "backgroundScripts": "approve",
           "deleteRecords": "off",
           "createArtifacts": "auto",
-          "browserDebugger": "off",
+          "browserDebugger": "auto",
           "restRequest": "auto"
         }
       }
@@ -53,7 +53,7 @@ Requires a connected helper tab (`E_BROWSER_DISCONNECTED` otherwise — run `che
 
 - `tier` — `community` | `pro` | `trial` | `enterprise` (license of the connected helper tab).
 - `proFeatures` — `true` when the tier unlocks Pro features (e.g. `code_search`).
-- `cdp.available` — `true` only when the debugger adapter is present (Debug edition build) **and** the license is Pro/Trial/Enterprise.
+- `cdp.available` is true on SN Utils Debug with an active Pro, Trial or Enterprise license. The `browserDebugger` permission defaults to `auto`. Check the selected instance for overrides.
 - `cdp.reason` — when `available` is `false`, the code you would otherwise have hit: `E_CDP_UNAVAILABLE` (Community build / no debugger adapter) or `E_PRO_REQUIRED` (adapter present but license isn't Pro).
 - `capabilities` — what the connected helper's protocol supports. `commandReview: 1` means high-risk commands (`run_background_script`, `delete_record`, destructive `run_ui_action`, `delete_application`) go through the helper-tab **Review Queue**: expect `E_REVIEW_PENDING`, then collect the outcome with `get_review_result`. When `commandReview` is absent the helper is an older SN Utils build: those commands run directly and are gated by the `sn-scriptsync.*.enabled` VS Code settings instead.
 - `instanceGates` — per-instance tri-state grants keyed by instance origin, published only by helpers with `instanceSecurityGates: 1`. `off` refuses the command (`E_DISABLED`), `auto` runs it without review, `approve` routes it through the Review Queue. A gate that is missing for an instance counts as `off` (deny-wins). Checking gates up front lets you warn the user *before* issuing a command that will need their approval.

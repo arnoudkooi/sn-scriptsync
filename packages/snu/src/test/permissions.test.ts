@@ -39,6 +39,11 @@ test('Permissions: report shows defaults, file, env and the inherited update gat
   assert.deepStrictEqual([by(fresh, 'createArtifacts').value, by(fresh, 'createArtifacts').source], [true, 'default']);
   assert.deepStrictEqual([by(fresh, 'updateRecords').value, by(fresh, 'updateRecords').source], [true, 'inherited']);
 
+  const debug = describePermissions({ settingsFile: file, env: {}, cdpAvailable: true });
+  assert.strictEqual(by(debug, 'browserDebugger').value, true);
+  assert.deepStrictEqual(staleLiveGates(debug, { pid: 1, gates: { browserDebugger: true } }), []);
+  assert.match(formatPermissions(debug), /Browser Debugger +auto/);
+  assert.doesNotMatch(formatPermissions(debug), /permissions set browserDebugger/);
   setPermission({ settingsFile: file, gate: 'browserDebugger', value: true });
   setPermission({ settingsFile: file, gate: 'createArtifacts', value: false });
   const fromFile = describePermissions({ settingsFile: file, env: {} });
@@ -83,6 +88,17 @@ test('Permissions: an unreadable settings file is refused, never clobbered', () 
   assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ not json');
   fs.writeFileSync(file, '[]');
   assert.throws(() => describePermissions({ settingsFile: file, env: {} }), /JSON object/);
+});
+
+test('Permissions: an explicit debugger opt-out differs from auto even before a helper connects', () => {
+  const file = tmpSettings();
+  const live = { pid: 1, gates: { browserDebugger: false }, browserDebuggerAuto: true };
+  const automatic = describePermissions({ settingsFile: file, env: {} });
+  assert.deepStrictEqual(staleLiveGates(automatic, live), []);
+  const off = describePermissions({ settingsFile: file, env: { SNU_ALLOW_BROWSER_DEBUGGER: '0' } });
+  assert.deepStrictEqual(staleLiveGates(off, live).map(g => g.gate), ['browserDebugger']);
+  assert.match(formatPermissions(off, live), /Browser Debugger auto/);
+  assert.deepStrictEqual(staleLiveGates(automatic, { ...live, browserDebuggerAuto: false }).map(g => g.gate), ['browserDebugger']);
 });
 
 test('Permissions: report names the gates a running bridge still has differently', () => {

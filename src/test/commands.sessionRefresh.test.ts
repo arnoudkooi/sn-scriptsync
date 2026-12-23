@@ -95,3 +95,18 @@ for (const unproven of [
 		assert.deepEqual(harness.sent.map(message => message.action), ['agentRunBackgroundScript']);
 	});
 }
+
+test('an answer without a result page is never a success and never replayed', async () => {
+	for (const reply of [{ success: true, output: '' }, { success: true }, { success: false, code: 'E_TIMEOUT', error: 'unknown', details: { outcome: 'unknown', notStarted: false, retrySafe: false } }]) {
+		harness.sent.length = 0;
+		harness.reply(reply);
+		await assert.rejects(runBackgroundScript(refreshingContext(), instance, 'gs.info("test");'), (e: any) => e.code === 'E_TIMEOUT' && e.details?.outcome === 'unknown' && e.details?.retrySafe === false);
+		assert.deepEqual(harness.sent.map(message => message.action), ['agentRunBackgroundScript']);
+	}
+});
+
+test('a script that printed "not authorized" is not run a second time for an older helper', async () => {
+	harness.reply({ success: false, code: 'E_UNAUTHORIZED', details: { notStarted: true }, error: 'ServiceNow instance returned "[0:00:00.1] Script completed in scope global: script<PRE>*** Script: user not authorized<BR/></PRE>".' });
+	await assert.rejects(runBackgroundScript(refreshingContext(), instance, 'gs.info("test");'), { code: 'E_UNAUTHORIZED' });
+	assert.deepEqual(harness.sent.map(message => message.action), ['agentRunBackgroundScript']);
+});

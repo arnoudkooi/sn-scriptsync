@@ -226,6 +226,15 @@ test('Context security: combines standalone host and selected-instance gates wit
   assert.strictEqual(security.effectiveGates.browserDebugger.result, 'blocked_host');
 });
 
+test('Context security: a licensed debugger can still require instance approval', () => {
+  const security = resolveContextSecurity({
+    gates: { browserDebugger: true },
+    capabilities: { commandReview: 1, instanceSecurityGates: 1 },
+    instanceGates: { 'https://dev123.service-now.com': { gates: { browserDebugger: 'approve' } } },
+  }, { instances: [] }, 'dev123');
+  assert.strictEqual(security.effectiveGates.browserDebugger.result, 'approval_required');
+});
+
 test('Context security: missing instance snapshot fails closed', () => {
   const security = resolveContextSecurity({
     gates: { backgroundScripts: true },

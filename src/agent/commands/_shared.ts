@@ -10,10 +10,10 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { AgentContext } from '../types';
+import { AgentContext, HelperBuildInfo } from '../types';
 import { AgentError, AgentErrorCode, inferCodeFromMessage } from '../errors';
 import { ExtensionUtils } from '../../ExtensionUtils';
-import { retryAfterTokenRefresh } from '../backgroundScript';
+import { retryAfterTokenRefresh, scriptFailure } from '../backgroundScript';
 
 const eu = new ExtensionUtils();
 
@@ -29,6 +29,11 @@ export function getSetting<T>(key: string, def: T): T {
 	const settings = vscode.workspace.getConfiguration('sn-scriptsync');
 	const v = settings.get(key);
 	return (v === undefined ? def : v) as T;
+}
+
+/** Before the build and license handshake completes, never assume CDP is available. */
+export function hasBrowserDebugger(helper: HelperBuildInfo | null): boolean {
+	return helper?.debuggerAvailable === true && helper.proFeatures === true;
 }
 
 let restSeq = 0;
@@ -148,13 +153,11 @@ async function postBackgroundScript(ctx: AgentContext, instance: any, script: st
 	return pending;
 }
 
-function scriptOutputOf(response: any): string {
-	if (!response || response.success === false) {
-		const msg: string = response?.error || 'Background script failed';
-		const code: AgentErrorCode = response?.code || inferCodeFromMessage(msg);
-		throw new AgentError(code, msg, response?.details);
-	}
-	return String(response.output ?? '');
+/** The output of a script that ran; throws for every other reply. */
+export function scriptOutputOf(response: any): string {
+	const failure = scriptFailure(response);
+	if (failure) throw new AgentError((failure.code as AgentErrorCode) || inferCodeFromMessage(failure.message), failure.message, failure.details);
+	return String(response.output);
 }
 
 /**

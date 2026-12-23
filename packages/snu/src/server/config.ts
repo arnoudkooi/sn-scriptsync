@@ -12,7 +12,8 @@ export interface GateDefinition {
   key: keyof SecurityGates;
   label: string;
   envVar: string;
-  defaultValue: boolean;
+  /** 'auto' follows the connected helper's CDP capability. */
+  defaultValue: boolean | 'auto';
   /** What turning it on lets an agent do, for `snu permissions`. */
   summary: string;
 }
@@ -25,7 +26,7 @@ export const GATE_DEFINITIONS: GateDefinition[] = [
   { key: 'deleteRecords', label: 'Delete Records', envVar: 'SNU_ALLOW_DELETE_RECORDS', defaultValue: false, summary: 'delete records' },
   { key: 'backgroundScripts', label: 'Background Scripts', envVar: 'SNU_ALLOW_BACKGROUND_SCRIPTS', defaultValue: false, summary: 'run server-side scripts' },
   { key: 'restRequest', label: 'REST Request API', envVar: 'SNU_ALLOW_REST_REQUEST', defaultValue: false, summary: 'POST, PUT and PATCH through the generic REST tool' },
-  { key: 'browserDebugger', label: 'Browser Debugger', envVar: 'SNU_ALLOW_BROWSER_DEBUGGER', defaultValue: false, summary: 'capture through the Chrome debugger (SN Utils Debug edition + Pro)' },
+  { key: 'browserDebugger', label: 'Browser Debugger', envVar: 'SNU_ALLOW_BROWSER_DEBUGGER', defaultValue: 'auto', summary: 'capture automatically with SN Utils Debug and Pro, Trial or Enterprise' },
 ];
 
 /** The user-controlled settings file the standalone bridge reads at start. */
