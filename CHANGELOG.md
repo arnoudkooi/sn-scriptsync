@@ -3,7 +3,7 @@
 ## 4.10.13 (2026-12-23)
 
 - **Use SN Utils Debug without extra setup.** With Pro, Trial or Enterprise, ScriptSync can capture screenshots automatically when the tab has no capture grant. Your per-instance debugger permissions still apply.
-- **Deploy the same app again without confirming each time.** In the ScriptSync helper tab, allow repeat updates of a NOW SDK app on a development instance for 60 minutes. New versions, forced overwrites and failed checks still ask. Requires the updated SN Utils extension. <!-- reported-by: Arnoud Kooi / chat 2026-12-23 -->
+- **Deploy the same app again without confirming each time.** In the ScriptSync helper tab, allow repeat updates of a NOW SDK app for 60 minutes, on any instance not tagged as production. New versions, forced overwrites and failed checks still ask. Requires the updated SN Utils extension. <!-- reported-by: Arnoud Kooi / chat 2026-12-23 -->
 - **Trust the result of a background script.** A refused or empty answer from the instance is no longer reported as a completed run, and a script that prints "not authorized" is never run twice. <!-- reported-by: Arnoud Kooi / chat 2026-12-23 -->
 
 ## `@snutils/snu` 0.6.10 (2026-12-23)
